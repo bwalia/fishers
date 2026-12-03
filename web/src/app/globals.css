@@ -3467,7 +3467,15 @@ a.bell-item:hover { background: var(--surface-2); }
   .pro-cols { grid-template-columns: minmax(0, 1fr) 340px; }
 }
 
-.pro-main, .pro-rail { display: grid; gap: var(--s5); align-content: start; }
+/* minmax(0, 1fr), not the implicit `auto` track: an auto track grows to its
+   widest child's min-content, so one wide row (two club names in the
+   people-tabs) pushed every panel past a phone's edge. */
+.pro-main, .pro-rail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+  align-content: start;
+}
 
 .pro-about {
   display: grid;
@@ -3717,7 +3725,12 @@ a.bell-item:hover { background: var(--surface-2); }
   gap: var(--s2);
   min-height: 40px;
   padding: 0 var(--s4);
-  white-space: nowrap;
+  /* Wrap before scrolling: two club names share a phone's width on two lines
+     each, rather than the second hiding off the edge with no scrollbar. Tabs
+     that fit stay on one line; the row still scrolls if even that is not
+     enough. */
+  line-height: 1.2;
+  text-align: center;
   border: none;
   border-radius: var(--radius-pill);
   background: none;
@@ -4189,8 +4202,10 @@ a.bell-item:hover { background: var(--surface-2); }
     min-height: 44px;
   }
 
-  /* A bare text link is a tap target too — "← All fixtures" was 17px tall. */
-  main a:not(.btn) {
+  /* A bare text link is a tap target too — "← All fixtures" was 17px tall.
+     Not a store badge: it is already a 44px-plus box, and inline-block threw
+     its text out under the black pill on every phone. */
+  main a:not(.btn):not(.app-store-badge) {
     display: inline-block;
     padding: var(--s3) 0;
   }
@@ -8619,10 +8634,12 @@ main .panel[id] { scroll-margin-top: 80px; }
 }
 
 /* -------------------------------------------------------------------------
- * App Store: the badge, the strip above the top bar, the footer block.
+ * App Store and Google Play: the badges, the strip above the top bar, the
+ * footer block.
  *
- * Only drawn for a brand with a live listing (`brand.appStoreUrl`), so none
- * of this reaches a page that has nothing to download.
+ * Only drawn for a brand with a live listing (`brand.appStoreUrl`,
+ * `brand.googlePlayUrl`), so none of this reaches a page that has nothing to
+ * download.
  * ------------------------------------------------------------------------- */
 
 /* Laid out like Apple's own badge: black, a hairline grey border, the mark,
@@ -8639,13 +8656,16 @@ main .panel[id] { scroll-margin-top: 80px; }
   text-decoration: none;
   white-space: nowrap;
   flex: none;
+  /* The text below is in em, so a badge shrinks with one font-size. */
+  font-size: 1rem;
   transition: transform 0.12s ease;
 }
 .app-store-badge:hover { transform: translateY(-1px); color: #fff; }
 .app-store-badge:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .app-store-badge-text { display: flex; flex-direction: column; line-height: 1; }
-.app-store-badge-small { font-size: 0.62rem; font-weight: 500; letter-spacing: 0.01em; }
-.app-store-badge-big { font-size: 1.2rem; font-weight: 600; letter-spacing: -0.01em; margin-top: 2px; }
+.app-store-badge-small { font-size: 0.62em; font-weight: 500; letter-spacing: 0.01em; }
+.app-store-badge-big { font-size: 1.2em; font-weight: 600; letter-spacing: -0.01em; margin-top: 2px; }
+.store-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 
 /* Above the sticky bar, in the brand's deep accent so it reads as an
    announcement rather than another row of navigation. White on Gully
@@ -8679,6 +8699,12 @@ main .panel[id] { scroll-margin-top: 80px; }
 @media (max-width: 560px) {
   .app-banner-text { font-size: 0.85rem; }
   .app-banner-story { display: none; }
+  /* Two badges and a sentence don't share a phone's width: the sentence was
+     squeezed to a word a line. The badges say it, so the sentence goes, and
+     the badges come down a size to sit in one row beside the icon. */
+  .app-banner-in:has(.play-badge) .app-banner-text { display: none; }
+  .app-banner-in:has(.play-badge) .store-badges { margin-left: auto; flex-wrap: nowrap; }
+  .app-banner-in:has(.play-badge) .app-store-badge { height: 36px !important; font-size: 0.84rem; }
 }
 
 .site-foot-app { margin-top: var(--s4); display: flex; flex-direction: column; align-items: flex-start; gap: var(--s3); }

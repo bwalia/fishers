@@ -383,12 +383,18 @@ const ROTATION_POINTS: i64 = 40;
 const ROTATION_CAP: i64 = 6;
 const CONFIRMED_POINTS: i64 = 150;
 
-fn availability_points(status: Option<AvailabilityStatus>) -> Option<(i64, &'static str)> {
-    match status {
-        Some(AvailabilityStatus::Available) => Some((AVAILABLE_POINTS, "said available")),
-        Some(AvailabilityStatus::Maybe) => Some((MAYBE_POINTS, "said maybe")),
-        Some(AvailabilityStatus::Unavailable) => None,
-        None => Some((UNKNOWN_POINTS, "no availability marked")),
+/// Their answer to this fixture first, the standing calendar only for players
+/// who have not answered — the same order the scorer's sheet uses. "Can't
+/// play" on the fixture rules a player out even with a free calendar.
+fn availability_points(c: &Candidate) -> Option<(i64, &'static str)> {
+    match (c.rsvp, c.availability) {
+        (Some(RsvpStatus::Going), _) => Some((AVAILABLE_POINTS, "said they can play")),
+        (Some(RsvpStatus::Maybe), _) => Some((MAYBE_POINTS, "said maybe")),
+        (Some(RsvpStatus::NotGoing), _) => None,
+        (_, Some(AvailabilityStatus::Available)) => Some((AVAILABLE_POINTS, "said available")),
+        (_, Some(AvailabilityStatus::Maybe)) => Some((MAYBE_POINTS, "said maybe")),
+        (_, Some(AvailabilityStatus::Unavailable)) => None,
+        (_, None) => Some((UNKNOWN_POINTS, "no availability marked")),
     }
 }
 
@@ -397,7 +403,7 @@ pub fn rank(candidates: &[Candidate]) -> Vec<RankedCandidate> {
     let mut ranked: Vec<RankedCandidate> = candidates
         .iter()
         .filter_map(|c| {
-            let (mut score, availability_reason) = availability_points(c.availability)?;
+            let (mut score, availability_reason) = availability_points(c)?;
             let mut reasons = vec![availability_reason.to_string()];
 
             if c.is_confirmed {
@@ -576,8 +582,8 @@ mod tests {
             position: None,
             skill_level: None,
             availability,
-            // These tests weigh the standing calendar; the fixture answer is
-            // exercised where selection is read, not where it is ranked.
+            // Most tests weigh the standing calendar alone; the fixture
+            // answer has its own tests below.
             rsvp: None,
             reliability_score: 70,
             reliability_band: "dependable".into(),
@@ -600,6 +606,22 @@ mod tests {
         let ranked = rank(&pool);
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0].name, "Available Alice");
+    }
+
+    #[test]
+    fn the_fixture_answer_beats_the_calendar() {
+        // Free on the calendar, but said "can't play" to this fixture.
+        let mut cant_play = candidate("Josh", Some(AvailabilityStatus::Available));
+        cant_play.rsvp = Some(RsvpStatus::NotGoing);
+        // Nothing on the calendar, but said yes to this fixture.
+        let mut going = candidate("Kabir", None);
+        going.rsvp = Some(RsvpStatus::Going);
+        let unanswered = candidate("Sam", None);
+
+        let ranked = rank(&[cant_play, unanswered, going]);
+        let names: Vec<&str> = ranked.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["Kabir", "Sam"], "Josh said he can't play");
+        assert!(ranked[0].reasons.iter().any(|r| r == "said they can play"));
     }
 
     #[test]

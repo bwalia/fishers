@@ -3,7 +3,7 @@ import { BrandMark } from "@/components/BrandMark";
 import { brand } from "@/brand.generated";
 import { getT } from "@/lib/i18n/server";
 import { appVersion } from "@/lib/version";
-import { AppStoreBadge } from "@/components/AppStoreBadge";
+import { StoreBadges } from "@/components/AppStoreBadge";
 import { postsForBrand } from "@/lib/blog";
 
 /// The bottom of every page: what the thing is, where the legal pages are,
@@ -36,10 +36,10 @@ export async function SiteFooter() {
                 <img src="/icon-192.png" width={44} height={44} alt="" />
                 <span>
                   <strong>{t("foot.get_the_app")}</strong>
-                  <span className="muted">{t("foot.app_line")}</span>
+                  <span className="muted">{t(brand.googlePlayUrl ? "foot.app_line_both" : "foot.app_line")}</span>
                 </span>
               </p>
-              <AppStoreBadge label={t("app.download", { brand: brand.name })} height={44} />
+              <StoreBadges t={t} height={44} />
             </div>
           )}
         </div>

@@ -205,11 +205,15 @@ export function validate(brand, source) {
   }
 
   // Optional: a brand with no live listing has no `stores`, and the website
-  // draws no badge. One that has one must give a real App Store URL — the
-  // badge links straight to it.
+  // draws no badge. Each listing it has must be a real store URL — the badge
+  // links straight to it.
   const appStore = brand?.stores?.appStore;
   if (appStore !== undefined && !(typeof appStore === "string" && /^https:\/\/apps\.apple\.com\//.test(appStore))) {
     problems.push(`${where("stores.appStore")} must be an https://apps.apple.com/ link`);
+  }
+  const googlePlay = brand?.stores?.googlePlay;
+  if (googlePlay !== undefined && !(typeof googlePlay === "string" && /^https:\/\/play\.google\.com\/store\/apps\/details\?id=/.test(googlePlay))) {
+    problems.push(`${where("stores.googlePlay")} must be an https://play.google.com/store/apps/details?id= link`);
   }
 
   if (problems.length) {

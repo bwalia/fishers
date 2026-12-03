@@ -5929,4 +5929,9 @@ export const pa: Dict = {
   "pw5.join_monthly": "{amount} ਮਹੀਨਾ, ਤੁਹਾਡੀ ਬੈਂਕਿੰਗ ਐਪ ਵਿੱਚ ਲਾਏ ਸਟੈਂਡਿੰਗ ਆਰਡਰ ਨਾਲ। ਇਹ ਆਪੇ ਭਰਦਾ ਹੈ, ਇਸ ਮਹੀਨੇ ਦਾ ਵੀ।",
   "pw5.joined_monthly": "ਤੁਸੀਂ {pass} ਵਿੱਚ ਹੋ। ਹੁਣ ਹੇਠਾਂ ਦਿੱਤਾ ਸਟੈਂਡਿੰਗ ਆਰਡਰ ਲਾਓ: ਇਹ ਇਸ ਮਹੀਨੇ ਦਾ ਵੀ ਭਰ ਦੇਵੇਗਾ।",
 
+  // MARK: Google Play, beside the App Store
+  "app.banner_both": "{brand} App Store ਅਤੇ Google Play ਉੱਤੇ ਮੁਫ਼ਤ ਹੈ।",
+  "app.download_play": "Google Play ਤੋਂ {brand} ਲਓ",
+  "foot.app_line_both": "iPhone, iPad ਅਤੇ Android ਲਈ ਮੁਫ਼ਤ। ਕੋਈ ਇਸ਼ਤਿਹਾਰ ਨਹੀਂ।",
+
 };

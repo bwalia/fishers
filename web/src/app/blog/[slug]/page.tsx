@@ -13,7 +13,7 @@ import { brand } from "@/brand.generated";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { formatDate, postBySlug } from "@/lib/blog";
 import { siteUrl } from "@/lib/site";
-import { AppStoreBadge } from "@/components/AppStoreBadge";
+import { StoreBadges } from "@/components/AppStoreBadge";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -118,7 +118,7 @@ export default async function BlogPostPage({ params }: Props) {
             <div className="post-head-app">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="post-icon" src="/icon-192.png" width={128} height={128} alt="" />
-              <AppStoreBadge label={t("app.download", { brand: brand.name })} height={52} />
+              <StoreBadges t={t} height={52} />
             </div>
           </div>
         </div>
@@ -145,8 +145,8 @@ export default async function BlogPostPage({ params }: Props) {
             </nav>
           )}
           <div className="post-get">
-            <p>{t("app.banner", { brand: brand.name })}</p>
-            <AppStoreBadge label={t("app.download", { brand: brand.name })} height={48} />
+            <p>{t(brand.googlePlayUrl ? "app.banner_both" : "app.banner", { brand: brand.name })}</p>
+            <StoreBadges t={t} height={48} />
           </div>
         </aside>
       </div>
