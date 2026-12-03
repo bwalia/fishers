@@ -5948,6 +5948,11 @@ export const en = {
   "pw5.join_monthly": "{amount} a month, paid by a standing order you set up in your banking app. It pays itself, this month included.",
   "pw5.joined_monthly": "You're on {pass}. Now set up the standing order below: it pays this month too.",
 
+  // MARK: Google Play, beside the App Store
+  "app.banner_both": "{brand} is free on the App Store and Google Play.",
+  "app.download_play": "Get {brand} on Google Play",
+  "foot.app_line_both": "Free for iPhone, iPad and Android. No adverts.",
+
 } as const;
 
 /// Every key the product can say. Derived, never written by hand.

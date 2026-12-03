@@ -159,9 +159,10 @@ mobile:
     - "F4:23:DC:22:69:66:1D:55:7C:E5:71:68:07:E5:C6:79:5A:99:A4:1F:D0:94:CE:90:99:50:BA:C7:6F:F2:0F:D9"
 
 # Where the app can be downloaded. Only a listing that is live goes here: the
-# website draws a "Download on the App Store" badge at the top and the bottom
-# of every page from this, and a badge that leads to "app not available" is
-# worse than no badge. Approved and released in every territory on
-# 31 October 2026. No Play Store line until that listing is live too.
+# website draws a badge for each at the top and the bottom of every page from
+# this, and a badge that leads to "app not available" is worse than no badge.
+# App Store: approved and released in every territory on 31 October 2026.
+# Google Play: listing checked live on 3 December 2026.
 stores:
   appStore: https://apps.apple.com/app/gully-cricket/id6819722006
+  googlePlay: https://play.google.com/store/apps/details?id=app.gullycricket

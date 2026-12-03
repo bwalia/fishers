@@ -1,4 +1,5 @@
 import { brand } from "@/brand.generated";
+import type { T } from "@/lib/i18n";
 
 /// Apple's "Download on the App Store" badge, linking to this brand's listing.
 ///
@@ -32,5 +33,44 @@ export function AppStoreBadge({ label, height = 44 }: { label: string; height?: 
         <span className="app-store-badge-big">App Store</span>
       </span>
     </a>
+  );
+}
+
+/// Google Play's "Get it on Google Play" badge, drawn for the same reasons and
+/// in the same shape as Apple's above: black, the four-colour Play mark, two
+/// lines of text in English. Nothing for a brand with no live Play listing.
+export function GooglePlayBadge({ label, height = 44 }: { label: string; height?: number }) {
+  if (!brand.googlePlayUrl) return null;
+  return (
+    <a
+      className="app-store-badge play-badge"
+      href={brand.googlePlayUrl}
+      rel="noopener noreferrer"
+      target="_blank"
+      aria-label={label}
+      style={{ height }}
+    >
+      {/* The Play mark, one path per colour (shape from Ionicons, MIT). */}
+      <svg viewBox="0 0 512 512" width={height * 0.55} height={height * 0.55} aria-hidden="true" focusable="false">
+        <path fill="#00b8ff" d="M48 59.49v393a4.33 4.33 0 007.37 3.07L260 256 55.37 56.42A4.33 4.33 0 0048 59.49z" />
+        <path fill="#1bc47d" d="M345.8 174L89.22 32.64l-.16-.09c-4.42-2.4-8.62 3.58-5 7.06l201.13 192.32z" />
+        <path fill="#ef2d4f" d="M84.08 472.39c-3.64 3.48.56 9.46 5 7.06l.16-.09L345.8 338l-60.61-57.95z" />
+        <path fill="#ffbc00" d="M449.38 231l-71.65-39.46L310.36 256l67.37 64.43L449.38 281c19.49-10.77 19.49-39.23 0-50z" />
+      </svg>
+      <span className="app-store-badge-text" aria-hidden="true">
+        <span className="app-store-badge-small">GET IT ON</span>
+        <span className="app-store-badge-big">Google Play</span>
+      </span>
+    </a>
+  );
+}
+
+/// Every store badge this brand has a live listing for, side by side.
+export function StoreBadges({ t, height }: { t: T; height?: number }) {
+  return (
+    <span className="store-badges">
+      <AppStoreBadge label={t("app.download", { brand: brand.name })} height={height} />
+      <GooglePlayBadge label={t("app.download_play", { brand: brand.name })} height={height} />
+    </span>
   );
 }

@@ -29,15 +29,22 @@ function appStructuredData() {
     name: brand.name,
     description: brand.description,
     applicationCategory: "SportsApplication",
-    // Tracks the iOS deployment target in ios/project.yml. A string, because
-    // nothing on the web side reads that file and a wrong minimum here costs
+    // Tracks the iOS deployment target in ios/project.yml and Android's
+    // minSdk (26) in android/app/build.gradle.kts. A string, because
+    // nothing on the web side reads those files and a wrong minimum here costs
     // a rich-result field, not a build.
-    operatingSystem: brand.appStoreUrl ? "iOS 17.0 or later" : "Any",
+    operatingSystem:
+      [brand.appStoreUrl && "iOS 17.0 or later", brand.googlePlayUrl && "Android 8.0 or later"]
+        .filter(Boolean)
+        .join(", ") || "Any",
     url,
     publisher: { "@id": `${url}/#organization` },
     offers: { "@type": "Offer", price: "0", priceCurrency: "GBP" },
-    ...(brand.appStoreUrl
-      ? { downloadUrl: brand.appStoreUrl, sameAs: [brand.appStoreUrl] }
+    ...(brand.appStoreUrl || brand.googlePlayUrl
+      ? {
+          downloadUrl: brand.appStoreUrl || brand.googlePlayUrl,
+          sameAs: [brand.appStoreUrl, brand.googlePlayUrl].filter(Boolean),
+        }
       : {}),
   };
 }

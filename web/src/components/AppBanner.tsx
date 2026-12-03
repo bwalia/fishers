@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { brand } from "@/brand.generated";
 import { getT } from "@/lib/i18n/server";
-import { AppStoreBadge } from "@/components/AppStoreBadge";
+import { StoreBadges } from "@/components/AppStoreBadge";
 import { postsForBrand } from "@/lib/blog";
 
 /// The strip above the top bar on every page: the app's own icon, one line
-/// saying it is on the App Store, and the badge.
+/// saying where it can be downloaded, and a badge for each store.
 ///
 /// Above the bar rather than inside it because the bar is already full on a
 /// phone, and above the page rather than in a hero because it has to be on
@@ -25,14 +25,14 @@ export async function AppBanner() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="app-banner-icon" src="/icon-192.png" width={40} height={40} alt="" />
         <p className="app-banner-text">
-          <strong>{t("app.banner", { brand: brand.name })}</strong>
+          <strong>{t(brand.googlePlayUrl ? "app.banner_both" : "app.banner", { brand: brand.name })}</strong>
           {launch && (
             <Link href={`/blog/${launch.slug}`} className="app-banner-story">
               {t("app.banner_story")}
             </Link>
           )}
         </p>
-        <AppStoreBadge label={t("app.download", { brand: brand.name })} height={40} />
+        <StoreBadges t={t} height={40} />
       </div>
     </aside>
   );
