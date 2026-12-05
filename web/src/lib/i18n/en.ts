@@ -4408,7 +4408,7 @@ export const en = {
   "ss.unsub_failed": "That link is not recognised. It may have been copied wrongly.",
   // MARK: Open club link
   "jl.title": "Club link — anyone can join",
-  "jl.explainer": "One link for the whole squad. Put it in the team WhatsApp group: everyone who opens it can sign up and join the club, and it never gets used up. It isn't tied to anyone's email or name. They join as a member, and you can change their role afterwards.",
+  "jl.explainer": "One link for the whole squad. Put it in the team WhatsApp group: everyone who opens it can sign up and join the club, and it never gets used up. It isn't tied to anyone's email or name. They join as a member, and the secretary can change their role afterwards.",
   "jl.make_link": "Make a club link",
   "jl.new_link": "Make a new link",
   "jl.turn_off": "Turn off",

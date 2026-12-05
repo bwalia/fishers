@@ -219,6 +219,8 @@ export default function ClubPage({ params }: { params: Promise<{ id: string }> }
         clubName={club.name}
         members={members}
         isSecretary={isSecretary}
+        // Secretaries and captains: the club's join link is theirs to share.
+        canInvite={!!myRole?.permissions.includes("invite_to_club")}
         // A captain can bring a player into their team from a shared link,
         // as a secretary can into the club.
         canAddByLink={
@@ -248,6 +250,7 @@ function Members({
   clubName,
   members,
   isSecretary,
+  canInvite,
   canAddByLink,
   meId,
   onChanged,
@@ -256,6 +259,7 @@ function Members({
   clubName: string;
   members: ClubMemberRow[];
   isSecretary: boolean;
+  canInvite: boolean;
   canAddByLink: boolean;
   meId?: string;
   onChanged: () => void;
@@ -331,7 +335,7 @@ function Members({
         })}
       </p>
 
-      {isSecretary && <ClubJoinLink clubId={clubId} clubName={clubName} />}
+      {canInvite && <ClubJoinLink clubId={clubId} clubName={clubName} />}
       {isSecretary && <AddMember clubId={clubId} onAdded={onChanged} />}
       {canAddByLink && <AddByLink clubId={clubId} />}
 

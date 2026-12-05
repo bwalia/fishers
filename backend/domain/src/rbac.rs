@@ -2,7 +2,7 @@
 //!
 //! Product roles map to [`UserRole`]:
 //! - **Club secretary** → [`UserRole::ClubAdmin`]
-//! - **Team captain** → [`UserRole::TeamCaptain`]
+//! - **Team captain** → [`UserRole::TeamCaptain`] (also invites people into the club)
 //! - **Vice captain** → [`UserRole::TeamViceCaptain`] (score matches, help selection)
 //! - **Member / guest** → join, RSVP; cannot invite or score unless listed as match official
 
@@ -132,6 +132,10 @@ const CLUB_SECRETARY_PERMS: &[Permission] = &[
 const TEAM_CAPTAIN_PERMS: &[Permission] = &[
     ViewClub,
     RespondAsPlayer,
+    // Captains find most of the players, so they share the club's link too.
+    // Anyone who joins that way is a member: a captain can bring people in,
+    // not appoint them.
+    InviteToClub,
     InviteToTeam,
     InviteToEvent,
     ManageEvents,
@@ -217,6 +221,16 @@ mod tests {
         assert!(UserRole::ClubAdmin.can_invite_to_play());
         assert!(UserRole::TeamCaptain.can_invite_to_play());
         assert!(!UserRole::Member.can_invite_to_play());
+    }
+
+    #[test]
+    fn captain_invites_to_the_club_vice_captain_and_member_do_not() {
+        assert!(UserRole::ClubAdmin.can(Permission::InviteToClub));
+        assert!(UserRole::TeamCaptain.can(Permission::InviteToClub));
+        assert!(!UserRole::TeamViceCaptain.can(Permission::InviteToClub));
+        assert!(!UserRole::Member.can(Permission::InviteToClub));
+        // Inviting is not managing: the roster and its roles stay the secretary's.
+        assert!(!UserRole::TeamCaptain.can(Permission::ManageMembers));
     }
 
     #[test]
