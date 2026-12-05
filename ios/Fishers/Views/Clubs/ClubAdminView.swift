@@ -51,7 +51,11 @@ struct ClubAdminView: View {
             .padding(.bottom, 8)
 
             switch tab {
-            case .roster: RosterList(store: store, club: club, canManage: isSecretary, startAdding: startAdding)
+            case .roster: RosterList(
+                store: store, club: club, canManage: isSecretary,
+                canInvite: role?.permissions.contains("invite_to_club") ?? false,
+                startAdding: startAdding
+            )
             case .settings: PolicyForm(store: store, canManage: isSecretary)
             case .fees: FeesList(store: store, canChase: role?.isCaptain ?? false)
             case .payments: ClubPaymentsView(store: money)
@@ -76,6 +80,8 @@ private struct RosterList: View {
     @ObservedObject var store: ClubAdminStore
     let club: Club
     let canManage: Bool
+    /// Secretaries and captains: the club's join link is theirs to share.
+    let canInvite: Bool
     var startAdding = false
 
     @State private var isAdding = false
@@ -96,7 +102,8 @@ private struct RosterList: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 }
-            } else {
+            }
+            if canInvite {
                 joinLinkSection
             }
 

@@ -1012,7 +1012,7 @@
   "jl.confirm_turn_off": "Turn the club link off? Nobody new can join through it. Anyone who already joined stays in.",
   "jl.could_not_make_link": "Could not make the club link",
   "jl.could_not_turn_off": "Could not turn the club link off",
-  "jl.explainer": "One link for the whole squad. Put it in the team WhatsApp group: everyone who opens it can sign up and join the club, and it never gets used up. It isn't tied to anyone's email or name. They join as a member, and you can change their role afterwards.",
+  "jl.explainer": "One link for the whole squad. Put it in the team WhatsApp group: everyone who opens it can sign up and join the club, and it never gets used up. It isn't tied to anyone's email or name. They join as a member, and the secretary can change their role afterwards.",
   "jl.invited_by": "Invited by {name}",
   "jl.join_club": "Join {club}",
   "jl.joined_through_it.one": "{n} person has joined through this link",

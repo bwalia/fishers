@@ -125,7 +125,7 @@ class ClubDetailViewModel(
                     // Teams are a nicety; the roster is the reason somebody
                     // opened this. Failing to fetch them must not empty it.
                     val teams = runCatching { api.clubTeams(clubId) }.getOrDefault(emptyList())
-                    // So is the club link, and only a secretary may see it.
+                    // So is the club link, for whoever may invite: a secretary or a captain.
                     val canShare = runCatching { api.myClubRole(clubId) }.getOrNull()
                         ?.permissions?.contains("invite_to_club") == true
                     val link = if (canShare) {
