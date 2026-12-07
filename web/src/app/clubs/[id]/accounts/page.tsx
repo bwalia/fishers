@@ -70,11 +70,18 @@ export default function ClubAccountsPage() {
   const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /// Without the Club plan the books are read-only: everything shows, nothing
+  /// new goes in. The API enforces it; this only takes away forms that would
+  /// be refused.
+  const [readOnly, setReadOnly] = useState(false);
 
   const load = useCallback(async () => {
     if (!authed || !clubId) return;
     try {
       const o = await api<AccountsOverview>("GET", `/clubs/${clubId}/accounts`);
+      api<{ for_sale: boolean; has_plan: boolean }>("GET", `/clubs/${clubId}/plan`)
+        .then((p) => setReadOnly(p.for_sale && !p.has_plan))
+        .catch(() => setReadOnly(false));
       setOverview(o);
       setPeriodId((cur) =>
         cur && o.periods.some((p) => p.id === cur) ? cur : o.open_period_id ?? o.periods[0]?.id ?? null,
@@ -90,7 +97,9 @@ export default function ClubAccountsPage() {
     void load();
   }, [load]);
 
-  const period = overview?.periods.find((p) => p.id === periodId) ?? null;
+  const found = overview?.periods.find((p) => p.id === periodId) ?? null;
+  // Read-only books show every year the way a closed one shows.
+  const period = found && readOnly ? { ...found, status: "closed" as const } : found;
 
   if (!authed) return <main id="main" />;
   if (forbidden) {
@@ -148,7 +157,13 @@ export default function ClubAccountsPage() {
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
 
-      {overview.periods.length === 0 || !overview.open_period_id ? (
+      {readOnly && (
+        <p className="notice" role="status">
+          {t("plan.books_read_only")} <Link href={`/clubs/${clubId}#plan`}>{t("plan.see")}</Link>
+        </p>
+      )}
+
+      {!readOnly && (overview.periods.length === 0 || !overview.open_period_id) ? (
         <StartYear
           clubId={clubId}
           overview={overview}
@@ -163,11 +178,11 @@ export default function ClubAccountsPage() {
 
       {period && (
         <>
-          {period.status === "closed" && (
+          {found?.status === "closed" && (
             <p className="acc-closed-note">{t("acc.closed_year_note", { label: period.label })}</p>
           )}
           <nav className="tabs" role="tablist" aria-label={t("acc.title")}>
-            {TABS.map((k) => (
+            {TABS.filter((k) => !(readOnly && k === "settings")).map((k) => (
               <button
                 key={k}
                 role="tab"
@@ -205,7 +220,7 @@ export default function ClubAccountsPage() {
             <MoneyTab clubId={clubId} period={period} onError={fail} onDone={async (m) => { await load(); flash(m); }} />
           )}
           {tab === "report" && <ReportTab clubId={clubId} period={period} onError={fail} onDone={flash} />}
-          {tab === "settings" && (
+          {tab === "settings" && !readOnly && (
             <SettingsTab
               clubId={clubId}
               overview={overview}

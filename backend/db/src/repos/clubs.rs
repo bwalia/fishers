@@ -905,6 +905,8 @@ pub struct ClubSettings {
     pub drop_lead_hours: i32,
     pub fee_chase_after_hours: i32,
     pub fee_chase_max_reminders: i32,
+    /// Hours before a match that the assistant picks the side; 0 is off.
+    pub autopick_lead_hours: i32,
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize)]
@@ -915,12 +917,13 @@ pub struct UpdateClubSettings {
     pub drop_lead_hours: Option<i32>,
     pub fee_chase_after_hours: Option<i32>,
     pub fee_chase_max_reminders: Option<i32>,
+    pub autopick_lead_hours: Option<i32>,
 }
 
 pub async fn get_settings(pool: &PgPool, club_id: Uuid) -> Result<ClubSettings, sqlx::Error> {
     sqlx::query_as::<_, ClubSettings>(
         "SELECT selection_autonomy, confirm_lead_hours, drop_lead_hours,
-                fee_chase_after_hours, fee_chase_max_reminders
+                fee_chase_after_hours, fee_chase_max_reminders, autopick_lead_hours
          FROM clubs WHERE id = $1",
     )
     .bind(club_id)
@@ -941,10 +944,11 @@ pub async fn update_settings(
             drop_lead_hours         = COALESCE($4, drop_lead_hours),
             fee_chase_after_hours   = COALESCE($5, fee_chase_after_hours),
             fee_chase_max_reminders = COALESCE($6, fee_chase_max_reminders),
+            autopick_lead_hours     = COALESCE($7, autopick_lead_hours),
             updated_at = NOW()
         WHERE id = $1
         RETURNING selection_autonomy, confirm_lead_hours, drop_lead_hours,
-                  fee_chase_after_hours, fee_chase_max_reminders
+                  fee_chase_after_hours, fee_chase_max_reminders, autopick_lead_hours
         "#,
     )
     .bind(club_id)
@@ -953,6 +957,7 @@ pub async fn update_settings(
     .bind(req.drop_lead_hours)
     .bind(req.fee_chase_after_hours)
     .bind(req.fee_chase_max_reminders)
+    .bind(req.autopick_lead_hours)
     .fetch_one(pool)
     .await
 }

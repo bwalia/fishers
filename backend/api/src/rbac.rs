@@ -2,7 +2,8 @@
 
 use fishers_db::repos::clubs as clubs_repo;
 use fishers_db::repos::events as events_repo;
-use fishers_domain::{Permission, UserRole};
+use fishers_db::repos::plans as plans_repo;
+use fishers_domain::{club_plan, Permission, PlanFeature, UserRole};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiResult};
@@ -117,6 +118,31 @@ pub async fn require_captain_or_secretary(
     .await
 }
 
+/// The Club plan's features: on while the club has the plan, and for everyone
+/// on a ring that doesn't sell it yet, so nothing is taken away before there
+/// is a way to pay for it. Without the plan the assistant still runs a few
+/// times a month, so a club can see what it would be paying for.
+pub async fn require_plan(state: &AppState, club_id: Uuid, feature: PlanFeature) -> ApiResult<()> {
+    if !state.stripe.sells_club_plan() {
+        return Ok(());
+    }
+    let row = plans_repo::club_plan(&state.pool, club_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("club not found"))?;
+    if club_plan(chrono::Utc::now(), row.plan_free_until, row.status.as_deref()).is_some() {
+        return Ok(());
+    }
+    // ponytail: two runs started in the same second can both take the last
+    // free one; a sixth run a month is cheaper than a lock.
+    if feature == PlanFeature::Assistant
+        && plans_repo::assistant_runs_this_month(&state.pool, club_id).await?
+            < fishers_domain::FREE_ASSISTANT_RUNS_A_MONTH
+    {
+        return Ok(());
+    }
+    Err(ApiError::payment_required(feature.refusal()))
+}
+
 /// Whether somebody may look at the whole system rather than their own clubs.
 ///
 /// Two conditions, and the second is the one that matters: the address has to
@@ -222,6 +248,19 @@ mod platform_admin_tests {
 pub struct AccountsAccess {
     pub is_owner: bool,
     pub is_treasurer: bool,
+}
+
+/// Changing the books: the same people, and the Club plan. Without the plan
+/// the books stay open to read, print and take to the AGM — a club's records
+/// are never held back — but nothing new goes in.
+pub async fn require_accounts_write(
+    state: &AppState,
+    club_id: Uuid,
+    user_id: Uuid,
+) -> ApiResult<AccountsAccess> {
+    let access = require_accounts_access(state, club_id, user_id).await?;
+    require_plan(state, club_id, PlanFeature::Books).await?;
+    Ok(access)
 }
 
 /// The club's owner or one of its treasurers — nobody else, whatever their

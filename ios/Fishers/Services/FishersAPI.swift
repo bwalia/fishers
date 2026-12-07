@@ -970,6 +970,13 @@ enum FishersAPI {
         )
     }
 
+    /// Status only — see `ClubPlan`. A 404 from an API older than plans.
+    static func clubPlan(clubId: UUID) async throws -> ClubPlan {
+        try await NetworkService.shared.request(
+            "GET", path: "/clubs/\(clubId.uuidString)/plan"
+        )
+    }
+
     static func updateClubSettings(
         clubId: UUID,
         _ settings: ClubSettings

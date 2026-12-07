@@ -440,7 +440,7 @@ API_ENV=(
   "PUBLIC_WEB_BASE=${WEB_BASE}"
   "CORS_ALLOWED_ORIGINS=${WEB_BASE},http://127.0.0.1:${WEB_PORT},http://localhost:${WEB_PORT},http://[::1]:${WEB_PORT}"
   "DLS_G50=${DLS_G50:-245}"
-  "FISHERS_AGENT_MODEL=${FISHERS_AGENT_MODEL:-claude-opus-5}"
+  "FISHERS_AGENT_MODEL=${FISHERS_AGENT_MODEL:-claude-opus-5-5}"
   "OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.1:8b}"
   # Uploads go to the MinIO in docker-compose, and how the API reaches it
   # depends on where the API itself is running.
@@ -478,6 +478,7 @@ unset _keyvar _keypath
 # than having it baked in at build time. Leaving it out of this list meant a
 # fully configured .env still reported `cards: false` and hid the card form.
 for var in ANTHROPIC_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET \
+           STRIPE_CLUB_PRICE_MONTH STRIPE_CLUB_PRICE_YEAR \
            NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY STRIPE_PUBLISHABLE_KEY \
            DLS_RESOURCE_TABLE OLLAMA_URL OLLAMA_API_KEY OLLAMA_TIMEOUT_SECS \
            CRICKET_FEED_KEY CRICKET_FEED_CAP CRICKET_FEED_LIVE_SECS CRICKET_FEED_URL \

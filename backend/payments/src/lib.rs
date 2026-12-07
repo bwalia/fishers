@@ -26,6 +26,7 @@ const MAX_SIGNATURE_AGE_SECS: i64 = 300;
 
 const PAYMENT_INTENTS_URL: &str = "https://api.stripe.com/v1/payment_intents";
 const CHECKOUT_SESSIONS_URL: &str = "https://api.stripe.com/v1/checkout/sessions";
+const BILLING_PORTAL_URL: &str = "https://api.stripe.com/v1/billing_portal/sessions";
 
 /// Stripe is in the request path of somebody tapping Pay. It answers in well
 /// under a second normally; past this the caller gets an error they can retry
@@ -74,6 +75,10 @@ pub struct StripeClient {
     /// told at runtime rather than at build time.
     pub publishable_key: Option<String>,
     webhook_secret: Option<String>,
+    /// The Club plan's prices (`price_…`), set up in Stripe. Not secrets; per
+    /// ring, so they arrive from the vault with the keys.
+    pub club_price_month: Option<String>,
+    pub club_price_year: Option<String>,
     http: reqwest::Client,
 }
 
@@ -105,8 +110,90 @@ impl StripeClient {
                 .ok()
                 .filter(|s| !s.is_empty()),
             webhook_secret,
+            club_price_month: std::env::var("STRIPE_CLUB_PRICE_MONTH").ok().filter(|s| !s.is_empty()),
+            club_price_year: std::env::var("STRIPE_CLUB_PRICE_YEAR").ok().filter(|s| !s.is_empty()),
             ..Self::default()
         }
+    }
+
+    /// Whether this ring sells the Club plan. All three are needed: a key to
+    /// open the checkout, a price to sell, and the webhook secret, without
+    /// which a club would pay and never be told it had. Until then nothing is
+    /// held back from anyone.
+    pub fn sells_club_plan(&self) -> bool {
+        self.secret_key.is_some()
+            && self.webhook_secret.is_some()
+            && (self.club_price_month.is_some() || self.club_price_year.is_some())
+    }
+
+    /// The price for `"month"` or `"year"`, when this ring sells that one.
+    pub fn club_price(&self, interval: &str) -> Option<&str> {
+        match interval {
+            "month" => self.club_price_month.as_deref(),
+            "year" => self.club_price_year.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Stripe's page for subscribing a club. The club's id rides on the
+    /// subscription itself, so every later event about it names the club
+    /// without our having to remember the session.
+    pub async fn create_subscription_checkout(&self, c: &SubscriptionCheckout<'_>) -> anyhow::Result<String> {
+        let key = self.secret_key.as_deref().ok_or_else(|| anyhow::anyhow!("Stripe is not configured"))?;
+        let club = c.club_id.to_string();
+        let trial_end = c.trial_end.map(|t| t.to_string());
+        let mut form = vec![
+            ("mode", "subscription"),
+            ("line_items[0][price]", c.price),
+            ("line_items[0][quantity]", "1"),
+            ("success_url", c.success_url),
+            ("cancel_url", c.cancel_url),
+            ("client_reference_id", club.as_str()),
+            ("metadata[fishers_club_id]", club.as_str()),
+            ("subscription_data[metadata][fishers_club_id]", club.as_str()),
+            // Founding-club and partner codes, made in Stripe's dashboard.
+            ("allow_promotion_codes", "true"),
+        ];
+        match (c.customer, c.email) {
+            (Some(customer), _) => form.push(("customer", customer)),
+            (None, Some(email)) => form.push(("customer_email", email)),
+            (None, None) => {}
+        }
+        // Subscribing inside the free period does not cut it short: the first
+        // charge waits for the day it would have ended.
+        if let Some(t) = trial_end.as_deref() {
+            form.push(("subscription_data[trial_end]", t));
+        }
+        let session: StripeSession = self.post(key, CHECKOUT_SESSIONS_URL, &form).await?;
+        info!(club_id = %c.club_id, session = %session.id, "opened a Club plan checkout");
+        session.url.ok_or_else(|| anyhow::anyhow!("Stripe returned a checkout session with no page"))
+    }
+
+    /// Stripe's own page for the card, invoices, switching monthly or yearly,
+    /// and cancelling. Theirs, so none of it is ours to build or get wrong.
+    pub async fn create_billing_portal(&self, customer: &str, return_url: &str) -> anyhow::Result<String> {
+        let key = self.secret_key.as_deref().ok_or_else(|| anyhow::anyhow!("Stripe is not configured"))?;
+        let session: StripeSession =
+            self.post(key, BILLING_PORTAL_URL, &[("customer", customer), ("return_url", return_url)]).await?;
+        session.url.ok_or_else(|| anyhow::anyhow!("Stripe returned a billing page with no address"))
+    }
+
+    async fn post<T: serde::de::DeserializeOwned>(&self, key: &str, url: &str, form: &[(&str, &str)]) -> anyhow::Result<T> {
+        let response = self
+            .http
+            .post(url)
+            .bearer_auth(key)
+            .timeout(std::time::Duration::from_secs(STRIPE_TIMEOUT_SECS))
+            .form(form)
+            .send()
+            .await?;
+        let status = response.status();
+        let body = response.text().await?;
+        if !status.is_success() {
+            warn!(%status, url, "Stripe refused a request");
+            anyhow::bail!("Stripe said no ({status}): {}", stripe_error(&body));
+        }
+        Ok(serde_json::from_str(&body)?)
     }
 
     pub fn is_configured(&self) -> bool {
@@ -380,6 +467,69 @@ pub struct CheckoutSession {
     pub status: PaymentStatus,
 }
 
+/// What a Club plan checkout is for.
+pub struct SubscriptionCheckout<'a> {
+    pub club_id: Uuid,
+    pub price: &'a str,
+    /// The club's Stripe customer from an earlier subscription, so its cards
+    /// and invoices stay in one place.
+    pub customer: Option<&'a str>,
+    /// Otherwise the secretary's address, to start the customer with.
+    pub email: Option<&'a str>,
+    /// Unix time the free period ends, when it has not yet.
+    pub trial_end: Option<i64>,
+    pub success_url: &'a str,
+    pub cancel_url: &'a str,
+}
+
+/// A club's subscription as a `customer.subscription.*` event describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubscriptionUpdate {
+    pub club_id: Uuid,
+    pub customer: String,
+    pub subscription_id: String,
+    pub status: String,
+    pub interval: Option<String>,
+    pub current_period_end: Option<i64>,
+    pub cancel_at_period_end: bool,
+    /// The price's list amount in minor units (times the quantity), and its currency.
+    pub unit_amount: Option<i64>,
+    pub currency: Option<String>,
+    /// When Stripe made the event: the newest wins.
+    pub event_created: i64,
+}
+
+/// Read a `customer.subscription.*` event. `None` for any other event, and for
+/// a subscription that is not a club's (no `fishers_club_id` on it).
+///
+/// Stripe moved `current_period_end` from the subscription onto its items in
+/// 2025; both places are read, so the API version on the account doesn't matter.
+pub fn subscription_update(event: &serde_json::Value) -> Option<SubscriptionUpdate> {
+    if !event["type"].as_str()?.starts_with("customer.subscription.") {
+        return None;
+    }
+    let sub = &event["data"]["object"];
+    let item = &sub["items"]["data"][0];
+    Some(SubscriptionUpdate {
+        club_id: sub["metadata"]["fishers_club_id"].as_str()?.parse().ok()?,
+        customer: sub["customer"].as_str()?.to_string(),
+        subscription_id: sub["id"].as_str()?.to_string(),
+        status: sub["status"].as_str()?.to_string(),
+        interval: item["price"]["recurring"]["interval"]
+            .as_str()
+            .or(sub["plan"]["interval"].as_str())
+            .map(str::to_string),
+        current_period_end: sub["current_period_end"].as_i64().or(item["current_period_end"].as_i64()),
+        // Newer accounts cancel with a date in `cancel_at` instead of the flag.
+        cancel_at_period_end: sub["cancel_at_period_end"].as_bool().unwrap_or(false) || sub["cancel_at"].is_i64(),
+        unit_amount: item["price"]["unit_amount"]
+            .as_i64()
+            .map(|a| a * item["quantity"].as_i64().unwrap_or(1)),
+        currency: item["price"]["currency"].as_str().map(str::to_string),
+        event_created: event["created"].as_i64()?,
+    })
+}
+
 #[derive(serde::Deserialize)]
 struct StripeSession {
     id: String,
@@ -490,6 +640,70 @@ mod tests {
             client(None).verify_webhook_signature(b"{}", "t=1,v1=aa", 1),
             WebhookVerification::Unconfigured
         );
+    }
+
+    fn subscription_event(kind: &str, object: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({ "id": "evt_1", "type": kind, "created": 1_800_000_000, "data": { "object": object } })
+    }
+
+    #[test]
+    fn a_club_subscription_event_is_read() {
+        let club = Uuid::new_v4();
+        let event = subscription_event("customer.subscription.updated", serde_json::json!({
+            "id": "sub_1", "customer": "cus_1", "status": "active", "cancel_at_period_end": false,
+            "metadata": { "fishers_club_id": club.to_string() },
+            // The 2025+ shape: the period end and the price on the item.
+            "items": { "data": [{ "current_period_end": 1_802_000_000, "quantity": 1,
+                "price": { "unit_amount": 6000, "currency": "gbp", "recurring": { "interval": "year" } } }] }
+        }));
+        assert_eq!(subscription_update(&event), Some(SubscriptionUpdate {
+            club_id: club,
+            customer: "cus_1".into(),
+            subscription_id: "sub_1".into(),
+            status: "active".into(),
+            interval: Some("year".into()),
+            current_period_end: Some(1_802_000_000),
+            cancel_at_period_end: false,
+            unit_amount: Some(6000),
+            currency: Some("gbp".into()),
+            event_created: 1_800_000_000,
+        }));
+    }
+
+    #[test]
+    fn the_older_shape_and_a_scheduled_cancel_are_read_too() {
+        let club = Uuid::new_v4();
+        let event = subscription_event("customer.subscription.updated", serde_json::json!({
+            "id": "sub_1", "customer": "cus_1", "status": "active",
+            "current_period_end": 1_801_000_000, "plan": { "interval": "month" },
+            "cancel_at_period_end": false, "cancel_at": 1_801_000_000,
+            "metadata": { "fishers_club_id": club.to_string() }, "items": { "data": [] }
+        }));
+        let update = subscription_update(&event).unwrap();
+        assert_eq!(update.interval.as_deref(), Some("month"));
+        assert_eq!(update.current_period_end, Some(1_801_000_000));
+        assert!(update.cancel_at_period_end);
+    }
+
+    #[test]
+    fn other_events_and_other_subscriptions_are_not_a_club_plan() {
+        let object = serde_json::json!({ "id": "sub_1", "customer": "cus_1", "status": "active", "metadata": {} });
+        assert_eq!(subscription_update(&subscription_event("customer.subscription.updated", object.clone())), None);
+        assert_eq!(subscription_update(&subscription_event("payment_intent.succeeded", object)), None);
+    }
+
+    #[test]
+    fn the_plan_is_sold_only_with_a_key_a_price_and_a_webhook_secret() {
+        let mut c = client(Some("whsec_test"));
+        assert!(!c.sells_club_plan());
+        c.secret_key = Some("sk_test_x".into());
+        assert!(!c.sells_club_plan(), "no price yet");
+        c.club_price_year = Some("price_y".into());
+        assert!(c.sells_club_plan());
+        assert_eq!(c.club_price("year"), Some("price_y"));
+        assert_eq!(c.club_price("month"), None);
+        c.webhook_secret = None;
+        assert!(!c.sells_club_plan(), "a club would pay and never be told");
     }
 
     #[test]

@@ -320,3 +320,86 @@ enum SelectionAutonomy: String, CaseIterable, Identifiable {
         }
     }
 }
+
+// MARK: - Club plan
+
+/// `GET /clubs/{id}/plan`, cut down to what the app shows: the status, never
+/// a way to buy. App Store rule 3.1.1 keeps subscribing on the website, and
+/// the app may not so much as point there — which is why the plan's web
+/// strings that say "subscribe" or "billing" are never used here.
+struct ClubPlan: Decodable {
+    let forSale: Bool
+    let isOfficer: Bool
+    /// `subscription`, `free_period`, or nil once the club has neither.
+    let source: String?
+    let freeUntil: Date
+    let assistantFreeLeft: Int?
+    let freeAssistantRuns: Int
+    /// The secretary's only: other officers get nil even when the club pays.
+    let subscription: Subscription?
+
+    struct Subscription: Decodable {
+        let status: String
+        let interval: String?
+        let currentPeriodEnd: Date?
+        let cancelAtPeriodEnd: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case status, interval
+            case currentPeriodEnd = "current_period_end"
+            case cancelAtPeriodEnd = "cancel_at_period_end"
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case source, subscription
+        case forSale = "for_sale"
+        case isOfficer = "is_officer"
+        case freeUntil = "free_until"
+        case assistantFreeLeft = "assistant_free_left"
+        case freeAssistantRuns = "free_assistant_runs"
+    }
+
+    /// Ordinary members, and servers that don't sell the plan, see nothing.
+    var shows: Bool { forSale && isOfficer }
+
+    /// One line, first match wins. Nil when the club pays but this officer
+    /// isn't told the dates: a sentence with a hole in it says less than none.
+    var statusLine: String? {
+        if subscription?.status == "past_due" { return t("plan.app_past_due") }
+        switch source {
+        case "subscription":
+            guard let sub = subscription, let end = sub.currentPeriodEnd,
+                  let interval = sub.interval == "year" ? t("plan.year")
+                      : sub.interval == "month" ? t("plan.month") : nil
+            else { return nil }
+            let vars: [String: CustomStringConvertible] = ["interval": interval, "date": Self.day(end)]
+            if sub.cancelAtPeriodEnd { return t("plan.ends", vars: vars) }
+            if sub.status == "trialing" { return t("plan.first_payment", vars: vars) }
+            return t("plan.renews", vars: vars)
+        case "free_period":
+            return t("plan.free_until", vars: ["date": Self.day(freeUntil)])
+        default:
+            return t("plan.app_none")
+        }
+    }
+
+    var assistantLine: String? {
+        assistantFreeLeft.map {
+            t("plan.assistant_left", vars: ["left": $0, "total": freeAssistantRuns])
+        }
+    }
+
+    /// "31 March 2027", in UK time wherever the phone is. The free period ends
+    /// at 23:59:59 on 31 March in the UK, and somebody reading it from India at
+    /// 4am on 1 April should still be told the date the club was promised.
+    /// Gregorian whatever the phone's calendar, as the website says it.
+    static func day(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(
+            date: .long, time: .omitted,
+            locale: Locale(languageCode: .english, languageRegion: .unitedKingdom),
+            calendar: Calendar(identifier: .gregorian),
+            timeZone: TimeZone(identifier: "Europe/London") ?? .gmt
+        ))
+    }
+}

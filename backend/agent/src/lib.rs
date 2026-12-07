@@ -20,7 +20,7 @@ const DEFAULT_API_URL: &str = "https://api.anthropic.com/v1/messages";
 const API_VERSION: &str = "2023-06-01";
 /// Routes a policy decline to a fallback model inside the same call.
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
-const DEFAULT_MODEL: &str = "claude-opus-5";
+const DEFAULT_MODEL: &str = "claude-opus-5-5";
 
 #[derive(Debug, Error)]
 pub enum AgentError {

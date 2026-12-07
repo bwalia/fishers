@@ -27,6 +27,7 @@ import {
 import { useOfferedSports } from "@/lib/sports";
 import { AddByLink } from "@/components/AddByLink";
 import { ClubJoinLink } from "@/components/ClubJoinLink";
+import { ClubPlan, ClubPlanBanner, useClubPlan } from "@/components/ClubPlan";
 import { ClubSetup } from "@/components/ClubSetup";
 import { MessageButton } from "@/components/MessageButton";
 import { Icon } from "@/components/Icon";
@@ -57,6 +58,7 @@ export default function ClubPage({ params }: { params: Promise<{ id: string }> }
   const [passes, setPasses] = useState<PassPlan[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const { plan, reload: reloadPlan } = useClubPlan(id);
 
   const me = getStoredUser();
   // The API decides; the page only asks. Everyone else sees the roster
@@ -146,6 +148,8 @@ export default function ClubPage({ params }: { params: Promise<{ id: string }> }
           {myRole?.is_treasurer && <span className="tag gold">{t("acc.treasurer")}</span>}
         </div>
       </section>
+
+      <ClubPlanBanner plan={plan} />
 
       {/* What the club is for: a match, as soon as there is anyone to play. */}
       {club.sport_types.includes("cricket") &&
@@ -237,6 +241,8 @@ export default function ClubPage({ params }: { params: Promise<{ id: string }> }
       {isSecretary && <Settings clubId={id} />}
 
       {isSecretary && <Fees clubId={id} />}
+
+      <ClubPlan clubId={id} plan={plan} reload={reloadPlan} />
 
       {isSecretary && <PublicPage clubId={id} clubName={club.name} members={members} />}
 
@@ -1080,6 +1086,8 @@ function Settings({ clubId }: { clubId: string }) {
                t("cl.hours_from_the_fixture"))}
         {hours(t("lc.stop_chasing_after"), "fee_chase_max_reminders",
                t("cl.reminders_so_nobody_is_nagged"))}
+        {settings.selection_autonomy !== "off" &&
+          hours(t("cl.autopick"), "autopick_lead_hours", t("cl.autopick_hint"))}
       </div>
 
       {error && <p className="error">{error}</p>}

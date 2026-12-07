@@ -20,6 +20,11 @@ pub async fn apply_proposal(
     decided_by: Uuid,
     club_id: Option<Uuid>,
 ) -> ApiResult<AgentProposal> {
+    // Decided already: applying it again would invite twice, or publish a side
+    // somebody dismissed.
+    if proposal.status != "pending" {
+        return Err(ApiError::conflict("proposal has already been decided"));
+    }
     let payload: ProposalPayload = serde_json::from_value(proposal.payload.clone())
         .map_err(|e| ApiError::bad_request(format!("unreadable proposal payload: {e}")))?;
 
@@ -91,6 +96,22 @@ pub async fn apply_proposal(
                 .ok_or_else(|| ApiError::bad_request("proposal has no fixture"))?;
             if payload.user_ids.is_empty() {
                 return Err(ApiError::bad_request("proposal names no players"));
+            }
+            if payload.publish_selection {
+                // Autopick's side: approving it is publishing it.
+                let announcement = payload.message.clone().unwrap_or_default();
+                crate::routes::selection::publish_side(
+                    state,
+                    event_id,
+                    decided_by,
+                    &payload.user_ids,
+                    &payload.reserves,
+                    &announcement,
+                )
+                .await?;
+                return agent_repo::decide_proposal(&state.pool, proposal.id, "applied", decided_by)
+                    .await?
+                    .ok_or_else(|| ApiError::conflict("proposal has already been decided"));
             }
             // Same invite path captains use from the selection / invite APIs.
             for user_id in &payload.user_ids {

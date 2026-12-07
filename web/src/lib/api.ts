@@ -517,7 +517,10 @@ export function readErr(err: unknown, fallback: string): string {
   // the browser. There is no server message behind it, so say so ourselves.
   if (err instanceof TypeError) return clientT()("le.network_unreachable");
   try {
-    return JSON.parse(raw).error ?? fallback;
+    const body = JSON.parse(raw);
+    // Something that needs the Club plan: say who can turn it on.
+    if (body.code === "plan_required") return `${body.error} ${clientT()("plan.ask_secretary")}`;
+    return body.error ?? fallback;
   } catch {
     return raw || fallback;
   }
@@ -612,6 +615,8 @@ export type ClubSettings = {
   drop_lead_hours: number;
   fee_chase_after_hours: number;
   fee_chase_max_reminders: number;
+  /// Hours before a match that the assistant picks the side; 0 is never.
+  autopick_lead_hours: number;
 };
 
 /// Somewhere a club plays (`backend/domain/src/club.rs`).

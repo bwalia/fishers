@@ -76,6 +76,16 @@ impl ApiError {
         }
     }
 
+    /// 402: the club needs the Club plan for this. Comes with the code
+    /// `plan_required`, which the web turns into a way to get it.
+    pub fn payment_required(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::PAYMENT_REQUIRED,
+            message: msg.into(),
+            code: Some("plan_required"),
+        }
+    }
+
     pub fn unavailable(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::SERVICE_UNAVAILABLE,

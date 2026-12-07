@@ -569,6 +569,7 @@ async fn update_settings(
         ("confirm_lead_hours", body.confirm_lead_hours),
         ("drop_lead_hours", body.drop_lead_hours),
         ("fee_chase_after_hours", body.fee_chase_after_hours),
+        ("autopick_lead_hours", body.autopick_lead_hours),
     ] {
         if let Some(hours) = value {
             if !(0..=336).contains(&hours) {

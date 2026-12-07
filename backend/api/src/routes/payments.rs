@@ -181,6 +181,34 @@ async fn webhook(
     let event: StripeEvent = serde_json::from_slice(&body)
         .map_err(|e| ApiError::bad_request(format!("unreadable webhook body: {e}")))?;
 
+    // A club's Club plan subscription. Handled before the delivery is claimed:
+    // applying it twice is harmless (the newest event wins), and if storing it
+    // fails Stripe must be left to retry rather than told it is done.
+    if event.kind.as_deref().is_some_and(|k| k.starts_with("customer.subscription.")) {
+        let raw: serde_json::Value = serde_json::from_slice(&body)
+            .map_err(|e| ApiError::bad_request(format!("unreadable webhook body: {e}")))?;
+        let Some(u) = fishers_payments::subscription_update(&raw) else {
+            // Somebody else's subscription on the same Stripe account.
+            return Ok(Json(serde_json::json!({ "received": true, "acted": false })));
+        };
+        let applied = fishers_db::repos::plans::record_subscription(
+            &state.pool,
+            u.club_id,
+            &u.customer,
+            &u.subscription_id,
+            &u.status,
+            u.interval.as_deref(),
+            u.current_period_end,
+            u.cancel_at_period_end,
+            u.unit_amount,
+            u.currency.as_deref(),
+            u.event_created,
+        )
+        .await?;
+        info!(club_id = %u.club_id, status = %u.status, applied, "Club plan subscription updated");
+        return Ok(Json(serde_json::json!({ "received": true, "acted": applied })));
+    }
+
     // Claim the delivery before acting on it. Stripe retries until it gets a
     // 2xx, so without this a slow first attempt and its retry both settle the
     // same ticket. A delivery with no id at all — only the dev-mode shape has
