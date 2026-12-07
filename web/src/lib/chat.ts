@@ -84,11 +84,12 @@ export const CONVERSATION_KIND: Record<string, Key> = {
   direct: "le.direct",
 };
 
+/// The server's kinds (`ProposalKind` in backend/domain/src/agent.rs).
 export const PROPOSAL_KIND: Record<string, Key> = {
   availability: "le.set_availability",
-  rsvp: "le.answer_a_fixture",
-  selection: "le.change_the_squad",
-  fee: "le.chase_a_fee",
+  squad: "le.change_the_squad",
+  announcement: "le.post_to_the_thread",
+  payment_chase: "le.chase_a_fee",
 };
 
 /// "14:32" today, "Tue 14:32" this week, "12 Sep" beyond it.

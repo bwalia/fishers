@@ -49,6 +49,9 @@ class ChatListViewModel(private val api: FishersApi) : ViewModel() {
 
 data class ChatThreadState(
     val messages: List<ChatMessage> = emptyList(),
+    /** The assistant's suggestions still waiting on a captain. */
+    val proposals: List<AgentProposal> = emptyList(),
+    val isDeciding: Boolean = false,
     val isLoading: Boolean = false,
     val isSending: Boolean = false,
     val error: String? = null,
@@ -79,7 +82,12 @@ class ChatThreadViewModel(
             _state.value = _state.value.copy(isLoading = true, error = null)
             runCatching { api.messages(conversationId) }
                 .onSuccess {
-                    _state.value = ChatThreadState(messages = it, isFirstLoad = false)
+                    // None for a player, and none from an API that can't say:
+                    // the thread itself is what matters here.
+                    val proposals = runCatching { api.proposals(conversationId) }
+                        .getOrDefault(emptyList())
+                        .filter { p -> p.isPending }
+                    _state.value = ChatThreadState(messages = it, proposals = proposals, isFirstLoad = false)
                     // Opening a thread is reading it. Failing to say so is not
                     // worth telling anybody about — the badge is wrong until
                     // the next load, and that is all.
@@ -120,6 +128,30 @@ class ChatThreadViewModel(
                         isSending = false,
                         error = readableError(it),
                     )
+                }
+        }
+    }
+
+    /**
+     * Apply or turn down one of the assistant's suggestions. Applying a squad
+     * announces it, so the thread is loaded again to show what was posted.
+     */
+    fun decide(proposal: AgentProposal, apply: Boolean) {
+        if (_state.value.isDeciding) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isDeciding = true, error = null)
+            runCatching {
+                if (apply) api.applyProposal(proposal.id) else api.dismissProposal(proposal.id)
+            }
+                .onSuccess {
+                    _state.value = _state.value.copy(
+                        isDeciding = false,
+                        proposals = _state.value.proposals.filterNot { p -> p.id == proposal.id },
+                    )
+                    if (apply) load()
+                }
+                .onFailure {
+                    _state.value = _state.value.copy(isDeciding = false, error = readableError(it))
                 }
         }
     }

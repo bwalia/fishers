@@ -7,15 +7,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +41,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.fishers.app.R
+import com.fishers.app.chat.AgentProposal
 import com.fishers.app.chat.ChatMessage
 import com.fishers.app.chat.ChatThreadState
 import com.fishers.app.net.FishersApi
@@ -61,6 +67,8 @@ fun ChatThreadScreen(
     /// Blocking somebody has to take their messages off this screen now, not
     /// on the next load: the thread is already in state.
     onBlocked: (String) -> Unit = {},
+    /// Apply (true) or turn down (false) one of the assistant's suggestions.
+    onDecide: (AgentProposal, Boolean) -> Unit = { _, _ -> },
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -71,6 +79,9 @@ fun ChatThreadScreen(
     }
 
     Column(modifier.fillMaxSize().imePadding()) {
+        if (state.proposals.isNotEmpty()) {
+            Proposals(state.proposals, busy = state.isDeciding, onDecide = onDecide)
+        }
         Box(Modifier.weight(1f)) {
             when {
                 state.isFirstLoad && state.isLoading ->
@@ -125,6 +136,67 @@ fun ChatThreadScreen(
             }
         }
     }
+}
+
+/**
+ * The assistant's suggestions, above the thread — `proposalsHeader` in
+ * `ChatThreadView.swift`. Capped in height so a few of them never push the
+ * conversation off the screen.
+ */
+@Composable
+private fun Proposals(
+    proposals: List<AgentProposal>,
+    busy: Boolean,
+    onDecide: (AgentProposal, Boolean) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = 280.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            t("rest.suggestions_from_the_assistant"),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+        proposals.forEach { proposal ->
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        t(proposalKindKey(proposal.kind)),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (proposal.rationale.isNotBlank()) {
+                        Text(proposal.rationale, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onDecide(proposal, true) }, enabled = !busy) {
+                            Text(t("rest.do_it"))
+                        }
+                        TextButton(onClick = { onDecide(proposal, false) }, enabled = !busy) {
+                            Text(t("rest.no_thanks"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The server's kinds (`ProposalKind` in backend/domain/src/agent.rs). */
+internal fun proposalKindKey(kind: String): String = when (kind) {
+    "availability" -> "le.set_availability"
+    "squad" -> "le.change_the_squad"
+    "payment_chase" -> "le.chase_a_fee"
+    else -> "le.post_to_the_thread"
 }
 
 @Composable

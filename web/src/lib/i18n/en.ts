@@ -5997,6 +5997,9 @@ export const en = {
   "cl.autopick": "Pick the side automatically",
   "cl.autopick_hint": "hours before a match, 0 for never. The assistant picks; the setting above decides whether a captain checks it first.",
 
+  // MARK: Assistant suggestions: the announcement kind
+  "le.post_to_the_thread": "Post to the thread",
+
 } as const;
 
 /// Every key the product can say. Derived, never written by hand.

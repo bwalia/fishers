@@ -195,6 +195,15 @@ interface FishersApi {
         @Body body: com.fishers.app.chat.PostMessageRequest,
     ): com.fishers.app.chat.ChatMessage
 
+    @GET("conversations/{id}/proposals")
+    suspend fun proposals(@Path("id") id: String): List<com.fishers.app.chat.AgentProposal>
+
+    @POST("agent/proposals/{id}/apply")
+    suspend fun applyProposal(@Path("id") id: String): com.fishers.app.chat.AgentProposal
+
+    @POST("agent/proposals/{id}/dismiss")
+    suspend fun dismissProposal(@Path("id") id: String): com.fishers.app.chat.AgentProposal
+
     // ---- cricket ----
 
     @GET("events/{id}/cricket-match")

@@ -1,5 +1,6 @@
 package com.fishers.app
 
+import com.fishers.app.chat.AgentProposal
 import com.fishers.app.chat.ChatMessage
 import com.fishers.app.chat.ConversationSummary
 import com.fishers.app.chat.MarkReadRequest
@@ -179,6 +180,9 @@ open class FakeFishersApi : FishersApi {
 
     override suspend fun markRead(id: String, body: MarkReadRequest): Unit =
         error("markRead not expected")
+    override suspend fun proposals(id: String): List<AgentProposal> = error("proposals not expected")
+    override suspend fun applyProposal(id: String): AgentProposal = error("applyProposal not expected")
+    override suspend fun dismissProposal(id: String): AgentProposal = error("dismissProposal not expected")
     override suspend fun deleteAccount(body: DeleteAccountRequest): Unit =
         error("deleteAccount not expected")
     override suspend fun googleConfig(): GoogleConfig = error("googleConfig not expected")

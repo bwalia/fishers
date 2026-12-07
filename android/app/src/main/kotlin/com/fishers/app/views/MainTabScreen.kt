@@ -356,6 +356,7 @@ private fun ChatsTab(
             onSend = model::send,
             api = api,
             onBlocked = { model.dropMessagesFrom(it) },
+            onDecide = model::decide,
         )
     }
 }
