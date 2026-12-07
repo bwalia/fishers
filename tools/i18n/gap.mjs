@@ -90,7 +90,7 @@ const NOT_WORDS = new Set([
   "-FishersSignOutOnLaunch", "fishers:fixtures-guide-dismissed", "OfflineCache", "invalidURL",
   "com.google.GIDSignIn", "Content-Type", "cricket_season=true&", ":welcomed", "+captain",
   // Formats and locales, read by a formatter and never by a person.
-  "HH:mm", "EEE HH:mm", "yyyy-MM-dd", "en_GB", "en_US_POSIX", "in (\\d+)s",
+  "HH:mm", "EEE HH:mm", "yyyy-MM-dd", "en_GB", "en_US_POSIX", "in (\\d+)s", "Europe/London",
   // Codes a comparison depends on: iCal weekdays, the Test match format, the
   // currency. Translate one and the comparison stops matching.
   "SU", "WE", "SA", "TEST", "GBP",

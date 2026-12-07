@@ -74,6 +74,7 @@ import com.fishers.app.clubs.ClubAdminViewModel
 import com.fishers.app.clubs.ClubDetailState
 import com.fishers.app.clubs.ClubDetailViewModel
 import com.fishers.app.clubs.ClubMemberDetail
+import com.fishers.app.clubs.ClubPlan
 import com.fishers.app.clubs.ClubSettings
 import com.fishers.app.clubs.RoleChoice
 import com.fishers.app.clubs.UserRole
@@ -153,6 +154,7 @@ internal fun ManageClubPage(clubId: String, clubName: String, startAdding: Boole
                 clubName = clubName,
                 roster = roster,
                 canManage = state.canManage,
+                plan = state.plan,
                 onAdd = { adding = true },
                 onOpen = { nav.push(PlayerProfileRoute(it.userId, it.name)) },
                 onRole = { editing = it },
@@ -213,6 +215,7 @@ private fun RosterTab(
     clubName: String,
     roster: ClubDetailState,
     canManage: Boolean,
+    plan: ClubPlan?,
     onAdd: () -> Unit,
     onOpen: (ClubMemberDetail) -> Unit,
     onRole: (ClubMemberDetail) -> Unit,
@@ -245,6 +248,9 @@ private fun RosterTab(
         }
         if (roster.canShareLink) {
             item { JoinLinkCard(clubName, roster, onMakeLink, onStopLink) }
+        }
+        if (plan?.shown == true) {
+            item { PlanCard(plan) }
         }
         roster.error?.let { item { ErrorLine(it) } }
 
@@ -454,6 +460,24 @@ private fun JoinLinkCard(
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text(t("sc.cancel")) } },
         )
+    }
+}
+
+/**
+ * Where the club's Club plan stands, and nothing to tap. Google Play does not
+ * let the app sell it or say where it's sold, so this only says how things are.
+ */
+@Composable
+private fun PlanCard(plan: ClubPlan) {
+    Card(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(t("plan.title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            plan.status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            plan.assistantLeft?.let { Hint(it) }
+        }
     }
 }
 

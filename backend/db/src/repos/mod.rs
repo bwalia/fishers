@@ -14,6 +14,7 @@ pub mod notifications;
 pub mod orders;
 pub mod passes;
 pub mod payments;
+pub mod plans;
 pub mod platform;
 pub mod scoreboard_shares;
 pub mod season;

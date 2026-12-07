@@ -18,12 +18,14 @@ use tracing::{info, warn};
 /// another advisory lock on the same database. Nothing else here takes one.
 const TICK_LOCK: i64 = 0x_6669_7368_6572_7301;
 
-pub fn spawn_scheduler(pool: PgPool, push: PushService, email: EmailService) {
+/// `plan_on_sale`: whether this ring sells the Club plan. Where it doesn't,
+/// nobody is told a free period is ending, because nothing ends.
+pub fn spawn_scheduler(pool: PgPool, push: PushService, email: EmailService, plan_on_sale: bool) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
         loop {
             interval.tick().await;
-            if let Err(e) = run_locked_tick(&pool, &push, &email).await {
+            if let Err(e) = run_locked_tick(&pool, &push, &email, plan_on_sale).await {
                 warn!(error = %e, "job tick failed");
             }
         }
@@ -52,6 +54,7 @@ async fn run_locked_tick(
     pool: &PgPool,
     push: &PushService,
     email: &EmailService,
+    plan_on_sale: bool,
 ) -> anyhow::Result<()> {
     let mut conn = pool.acquire().await?;
     let held: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
@@ -63,7 +66,7 @@ async fn run_locked_tick(
         return Ok(());
     }
 
-    let result = run_tick(pool, push, email).await;
+    let result = run_tick(pool, push, email, plan_on_sale).await;
 
     // Unlock on the same connection that locked, before it returns to the pool:
     // a connection handed back still holding this would lock out every later
@@ -80,7 +83,12 @@ async fn run_locked_tick(
 
 /// Each job is isolated: one failing must not stop the rest of the tick, or a
 /// single bad fixture would stall reconfirmations for the whole club.
-async fn run_tick(pool: &PgPool, push: &PushService, email: &EmailService) -> anyhow::Result<()> {
+async fn run_tick(
+    pool: &PgPool,
+    push: &PushService,
+    email: &EmailService,
+    plan_on_sale: bool,
+) -> anyhow::Result<()> {
     if let Err(e) = materialise_recurring(pool).await {
         warn!(error = %e, "materialising recurring fixtures failed");
     }
@@ -125,6 +133,66 @@ async fn run_tick(pool: &PgPool, push: &PushService, email: &EmailService) -> an
     }
     if let Err(e) = send_season_emails(pool, push, email).await {
         warn!(error = %e, "season emails failed");
+    }
+    if plan_on_sale {
+        if let Err(e) = warn_plan_ending(pool, push, email).await {
+            warn!(error = %e, "Club plan warnings failed");
+        }
+    }
+    Ok(())
+}
+
+/// Tell the people who run a club that its free Club plan is ending: 30, 14
+/// and 3 days before, and once it has. Nobody should find out by a button
+/// that stopped working. The owner, the secretaries and the treasurers hear
+/// it, in the bell, as a push, and by email where there is an address.
+async fn warn_plan_ending(pool: &PgPool, push: &PushService, email: &EmailService) -> anyhow::Result<()> {
+    use fishers_db::repos::{club_payments, plans, users};
+
+    let now = Utc::now();
+    for club in plans::reminder_candidates(pool).await? {
+        let left = fishers_domain::days_left(now, club.free_until);
+        let free_days = (club.free_until - club.created_at).num_days();
+        let Some(days) = fishers_domain::reminder_due(left, free_days, club.sent) else {
+            continue;
+        };
+        // UTC's date is the UK's for the founding date (just before midnight
+        // in summer time) and at most an hour out for a new club's trial.
+        let date = club.free_until.format("%-d %B %Y");
+        let (title, body) = if days == 0 {
+            (
+                "Your free Club plan has ended".to_string(),
+                format!(
+                    "{}'s free Club plan has ended. Your cricket carries on as before and the books are \
+                     still there to read. To add to them, import statements, and use the assistant \
+                     without a monthly limit, subscribe from the club page.",
+                    club.club_name
+                ),
+            )
+        } else {
+            (
+                format!("Club plan: {left} day{} left", if left == 1 { "" } else { "s" }),
+                format!(
+                    "{}'s free Club plan ends on {date}. Running your cricket stays free and the books \
+                     stay readable. Subscribe from the club page to keep statement import, the assistant \
+                     and new entries in the books — subscribing now costs nothing until {date}.",
+                    club.club_name
+                ),
+            )
+        };
+        let link = format!("{}/clubs/{}#plan", email.brand.web_base, club.club_id);
+        for (user_id, _) in club_payments::money_admins(pool, club.club_id).await? {
+            let payload = serde_json::json!({ "url": format!("/clubs/{}#plan", club.club_id), "club_id": club.club_id });
+            crate::club_payments::notify(pool, push, user_id, "plan_ending", &title, &body, payload).await;
+            if let Some(address) = users::find_by_id(pool, user_id).await?.and_then(|u| u.email) {
+                if let Err(e) = email.send(&address, &title, &format!("{body}\n\n{link}")).await {
+                    warn!(error = %e, "plan warning email failed");
+                }
+            }
+        }
+        // Once, whatever happened: a warning is not retried every five minutes.
+        plans::mark_reminder(pool, club.club_id, days).await?;
+        info!(club_id = %club.club_id, days, "Club plan warning sent");
     }
     Ok(())
 }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
-import { readErr } from "@/lib/api";
+import { api, readErr } from "@/lib/api";
 import { useRequireAuth } from "@/lib/require-auth";
 import {
   adminOverview,
@@ -157,6 +157,8 @@ export default function AdminPage() {
           <Row label={t("rest.failed_this_week")} value={takings.failed_7d} bad={takings.failed_7d > 0} />
           <Row label={t("rest.ordered_not_paid")} value={takings.unpaid_orders} />
         </Panel>
+
+        <PlanPanel />
       </div>
 
       <section className="panel">
@@ -262,6 +264,54 @@ function Health({
         })}
       </p>
     </section>
+  );
+}
+
+type PlanStats = {
+  for_sale: boolean;
+  clubs: {
+    free_period: number;
+    subscribed: number;
+    first_payment_due: number;
+    past_due: number;
+    lapsed: number;
+    ending_in_30_days: number;
+  };
+  monthly_revenue: { currency: string; amount_minor: number }[];
+};
+
+/// The Club plan across every club: who's free, paying, behind or lapsed,
+/// and what it brings in a month. Loads on its own so an API from before
+/// plans leaves the rest of the page alone.
+function PlanPanel() {
+  const t = useT();
+  const [p, setP] = useState<PlanStats | null>(null);
+  useEffect(() => {
+    api<PlanStats>("GET", "/admin/plans").then(setP).catch(() => setP(null));
+  }, []);
+  if (!p) return null;
+  const c = p.clubs;
+  return (
+    <Panel title={t("plan.title")} icon="shop">
+      {!p.for_sale && <p className="muted">{t("plan.admin_not_on_sale")}</p>}
+      {p.monthly_revenue.length === 0 ? (
+        <p className="muted">{t("plan.admin_no_revenue")}</p>
+      ) : (
+        p.monthly_revenue.map((r) => (
+          <Row
+            key={r.currency}
+            label={t("plan.admin_revenue", { currency: r.currency.toUpperCase() })}
+            text={money(r.amount_minor, r.currency)}
+          />
+        ))
+      )}
+      <Row label={t("plan.admin_subscribed")} value={c.subscribed} />
+      <Row label={t("plan.admin_first_payment")} value={c.first_payment_due} muted />
+      <Row label={t("plan.admin_past_due")} value={c.past_due} bad={c.past_due > 0} />
+      <Row label={t("plan.admin_free")} value={c.free_period} />
+      <Row label={t("plan.admin_ending")} value={c.ending_in_30_days} />
+      <Row label={t("plan.admin_lapsed")} value={c.lapsed} />
+    </Panel>
   );
 }
 

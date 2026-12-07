@@ -24,6 +24,7 @@ use crate::state::AppState;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin/overview", get(overview))
+        .route("/admin/plans", get(plans))
         .route("/admin/users", get(users))
         .route("/admin/users/{id}", get(user))
 }
@@ -34,6 +35,21 @@ async fn overview(
 ) -> ApiResult<Json<AdminOverview>> {
     require_platform_admin(&state, auth.user_id).await?;
     Ok(Json(admin_repo::overview(&state.pool).await?))
+}
+
+/// The Club plan across every club: who is free, paying, behind or lapsed,
+/// and what it brings in a month at list price.
+async fn plans(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> ApiResult<Json<serde_json::Value>> {
+    require_platform_admin(&state, auth.user_id).await?;
+    use fishers_db::repos::plans as plans_repo;
+    Ok(Json(serde_json::json!({
+        "for_sale": state.stripe.sells_club_plan(),
+        "clubs": plans_repo::stats(&state.pool).await?,
+        "monthly_revenue": plans_repo::monthly_revenue(&state.pool).await?,
+    })))
 }
 
 #[derive(Debug, Deserialize)]

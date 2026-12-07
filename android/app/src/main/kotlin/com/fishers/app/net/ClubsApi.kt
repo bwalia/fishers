@@ -5,6 +5,7 @@ import com.fishers.app.clubs.Club
 import com.fishers.app.clubs.ClubFixturePage
 import com.fishers.app.clubs.ClubInvite
 import com.fishers.app.clubs.ClubMemberDetail
+import com.fishers.app.clubs.ClubPlan
 import com.fishers.app.clubs.ClubRoleInfo
 import com.fishers.app.clubs.ClubSettings
 import com.fishers.app.clubs.CreateClubBody
@@ -50,6 +51,10 @@ interface ClubsApi {
     /** What this person may do here. The page shows its buttons from this. */
     @GET("clubs/{id}/my-role")
     suspend fun myRole(@Path("id") clubId: String): ClubRoleInfo
+
+    /** The club's Club plan, read only — `plans.rs`. 404 from an API from before plans. */
+    @GET("clubs/{id}/plan")
+    suspend fun plan(@Path("id") clubId: String): ClubPlan
 
     /** What this deployment lets a club be started in. No auth needed. */
     @GET("sports")

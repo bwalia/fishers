@@ -82,6 +82,14 @@ pub struct ProposalPayload {
     /// `announcement` / `payment_chase`: the text to post.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// `squad`, from autopick: the reserves behind `user_ids`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reserves: Vec<Uuid>,
+    /// `squad`, from autopick: applying publishes this as the fixture's side
+    /// (the eleven, the reserves, the announcement) rather than inviting the
+    /// players. Never set by the model: its output schema has no such field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub publish_selection: bool,
 }
 
 /// What the model returns, before it becomes rows.

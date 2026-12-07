@@ -205,6 +205,7 @@ async fn preview(
     body: axum::body::Bytes,
 ) -> ApiResult<Json<Preview>> {
     require_money_admin(&state, club_id, auth.user_id).await?;
+    crate::rbac::require_plan(&state, club_id, fishers_domain::PlanFeature::StatementImport).await?;
     let csv = statement_text(&headers, &body)?;
     Ok(Json(read(&state, club_id, &csv).await?))
 }
@@ -234,6 +235,7 @@ async fn apply(
     Json(body): Json<ApplyBody>,
 ) -> ApiResult<Json<Applied>> {
     require_money_admin(&state, club_id, auth.user_id).await?;
+    crate::rbac::require_plan(&state, club_id, fishers_domain::PlanFeature::StatementImport).await?;
     if body.lines.len() > statement::MAX_ROWS {
         return Err(ApiError::bad_request("Too many lines at once"));
     }

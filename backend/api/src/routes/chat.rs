@@ -267,6 +267,7 @@ async fn analyse(
         .club_id
         .ok_or_else(|| ApiError::bad_request("this thread is not attached to a club"))?;
     require_club_permission(&state, club_id, auth.user_id, Permission::UseAdminAssistant).await?;
+    crate::rbac::require_plan(&state, club_id, fishers_domain::PlanFeature::Assistant).await?;
 
     let run =
         agent_repo::start_run(&state.pool, id, auth.user_id, state.agent.model()).await?;

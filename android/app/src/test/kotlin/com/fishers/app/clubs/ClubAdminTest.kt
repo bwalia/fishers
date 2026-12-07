@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -272,6 +273,56 @@ class ClubAdminTest {
         assertEquals("Reminders sent.", model.state.value.note)
         assertEquals(2, model.state.value.fees!!.owed.single().remindersSent)
         assertFalse(model.state.value.isChasing)
+    }
+
+    @Test
+    fun `an API from before plans answers 404, and the rest still loads`() = runTest(dispatcher.scheduler) {
+        val model = ClubAdminViewModel(object : Admin() {
+            override suspend fun myRole(clubId: String) = ClubRoleInfo(UserRole.ClubAdmin, isSecretary = true)
+            override suspend fun settings(clubId: String) = policy
+            override suspend fun outstandingFees(clubId: String) = OutstandingFees()
+            override suspend fun plan(clubId: String): ClubPlan = throw refused(404, "not found")
+        }, "c1", "https://x")
+        model.load()
+        advanceUntilIdle()
+
+        assertNull(model.state.value.plan)
+        assertEquals(policy, model.state.value.settings)
+        assertTrue(model.state.value.canManage)
+    }
+
+    /** Status only, in the website's order — and never anything to buy. */
+    @Test
+    fun `the club plan says where it stands`() {
+        val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        fun plan(source: String?, subscription: String = "null", left: String = "null") = json.decodeFromString<ClubPlan>(
+            """{"for_sale":true,"has_plan":true,"source":${source?.let { "\"$it\"" }},
+               "free_until":"2027-03-31T22:59:59Z","features":["assistant","statement_import","books"],
+               "can_manage":true,"is_officer":true,"assistant_free_left":$left,"free_assistant_runs":5,
+               "intervals":["month","year"],"subscription":$subscription}""",
+        )
+        fun sub(status: String, cancel: Boolean = false) =
+            """{"status":"$status","interval":"year","current_period_end":"2027-06-30T23:30:00Z","cancel_at_period_end":$cancel}"""
+
+        assertTrue(plan("free_period").shown)
+        assertFalse("a ring that doesn't sell it", plan("free_period").copy(forSale = false).shown)
+        assertFalse("not an officer", plan("free_period").copy(isOfficer = false).shown)
+
+        // The founding date is the end of 31 March in the UK, not 1 April anywhere.
+        assertEquals("Free until 31 March 2027.", plan("free_period").status)
+        assertEquals("The last payment didn't go through.", plan("subscription", sub("past_due", cancel = true)).status)
+        // UK time, not UTC: 23:30Z on 30 June is 1 July in London.
+        assertEquals("Subscribed, yearly. Ends on 1 July 2027.", plan("subscription", sub("active", cancel = true)).status)
+        assertEquals("Subscribed, yearly. The first payment is on 1 July 2027.", plan("subscription", sub("trialing")).status)
+        assertEquals("Subscribed, yearly. Renews on 1 July 2027.", plan("subscription", sub("active")).status)
+        assertNull("officers aren't told the billing", plan("subscription").status)
+        assertEquals("This club doesn't have the Club plan.", plan(null).status)
+
+        assertNull(plan(null).assistantLeft)
+        assertEquals(
+            "Without the plan, the assistant has 2 of 5 free runs left this month.",
+            plan(null, left = "2").assistantLeft,
+        )
     }
 
     @Test

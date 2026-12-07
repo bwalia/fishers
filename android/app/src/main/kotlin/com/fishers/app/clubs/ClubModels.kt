@@ -5,6 +5,7 @@ import com.fishers.app.i18n.t
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -226,6 +227,82 @@ data class ClubRoleInfo(
     val invitesToClub: Boolean get() = "invite_to_club" in permissions
     val scores: Boolean get() = canScoreMatch || "score_match" in permissions
 }
+
+// ---- what `GET /clubs/{id}/plan` says ----
+
+/**
+ * The club's Club plan, cut to what the app shows: where it stands, nothing
+ * more. Google Play does not let an app sell it or say where it is sold, so
+ * there is no button here and no "subscribe" — the website has those.
+ */
+@Serializable
+data class ClubPlan(
+    /** False on a ring that doesn't sell it: nothing is held back there, so nothing to say. */
+    @SerialName("for_sale") val forSale: Boolean = false,
+    /** `subscription`, `free_period`, or null for a club without it. */
+    val source: String? = null,
+    @SerialName("free_until") val freeUntil: String? = null,
+    /** Secretaries, captains, the treasurer. Everyone else is not told. */
+    @SerialName("is_officer") val isOfficer: Boolean = false,
+    /** Null while the club has the plan. */
+    @SerialName("assistant_free_left") val assistantFreeLeft: Int? = null,
+    @SerialName("free_assistant_runs") val freeAssistantRuns: Int = 0,
+    /** The secretary's only: other officers are told it's paid for, not when. */
+    val subscription: PlanSubscription? = null,
+) {
+    val shown: Boolean get() = forSale && isOfficer
+
+    /** One line, the website's `ClubPlan.tsx` order. Null for an officer not told the billing. */
+    val status: String?
+        get() {
+            val sub = subscription
+            val interval = when (sub?.interval) {
+                "year" -> t("plan.year")
+                "month" -> t("plan.month")
+                else -> ""
+            }
+            val due = mapOf("interval" to interval, "date" to planDate(sub?.currentPeriodEnd))
+            return when {
+                sub?.status == "past_due" -> t("plan.app_past_due")
+                source == "subscription" -> when {
+                    sub == null -> null
+                    sub.cancelAtPeriodEnd -> t("plan.ends", vars = due)
+                    sub.status == "trialing" -> t("plan.first_payment", vars = due)
+                    else -> t("plan.renews", vars = due)
+                }
+                source == "free_period" -> t("plan.free_until", vars = mapOf("date" to planDate(freeUntil)))
+                else -> t("plan.app_none")
+            }
+        }
+
+    val assistantLeft: String?
+        get() = assistantFreeLeft?.let {
+            t("plan.assistant_left", vars = mapOf("left" to it, "total" to freeAssistantRuns))
+        }
+}
+
+@Serializable
+data class PlanSubscription(
+    /** Stripe's: `active`, `trialing`, `past_due`, … */
+    val status: String = "",
+    /** `month` or `year`. */
+    val interval: String? = null,
+    @SerialName("current_period_end") val currentPeriodEnd: String? = null,
+    @SerialName("cancel_at_period_end") val cancelAtPeriodEnd: Boolean = false,
+)
+
+/**
+ * "31 March 2027", in UK time wherever the phone is: the free period ends at
+ * the end of 31 March in the UK, and a secretary reading in India at 4am on
+ * 1 April should still be told the date the club was promised.
+ */
+internal fun planDate(iso: String?): String =
+    iso?.let {
+        runCatching {
+            DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag(Strings.language.code))
+                .format(OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.of("Europe/London")))
+        }.getOrDefault(it)
+    }.orEmpty()
 
 // ---- starting one ----
 

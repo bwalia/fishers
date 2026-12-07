@@ -3,6 +3,7 @@
 //! Keeps the LLM and UI on the same write paths — the model never owns data.
 
 pub mod agent_apply;
+pub mod autopick;
 pub mod club_briefing;
 pub mod motm;
 pub mod platform_bus;

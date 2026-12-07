@@ -94,4 +94,37 @@ final class ClubsTests: XCTestCase {
         steps = ClubSetupStep.steps(members: [try member("club_admin", captain: true), try member("member")], teams: 1, venues: 1)
         XCTAssertTrue(steps.allSatisfy(\.done), "a secretary who captains names the captain")
     }
+
+    func testClubPlanSaysWhereTheClubStandsAndNothingMore() throws {
+        func plan(_ source: String, _ subscription: String = "null", left: String = "null") throws -> ClubPlan {
+            try decoder.decode(ClubPlan.self, from: Data("""
+            {"for_sale":true,"has_plan":true,"source":\(source),"free_until":"2027-03-31T23:59:59+01:00",
+             "features":["assistant"],"can_manage":false,"is_officer":true,"assistant_free_left":\(left),
+             "free_assistant_runs":5,"intervals":["month","year"],"subscription":\(subscription)}
+            """.utf8))
+        }
+        func sub(_ status: String, ending: Bool = false) -> String {
+            """
+            {"status":"\(status)","interval":"year","current_period_end":"2027-06-01T10:00:00Z","cancel_at_period_end":\(ending)}
+            """
+        }
+        let vars: [String: CustomStringConvertible] = ["interval": t("plan.year"), "date": "1 June 2027"]
+
+        // The founding date is 31 March in the UK; a phone in India is already on 1 April.
+        let zone = NSTimeZone.default
+        NSTimeZone.default = TimeZone(identifier: "Asia/Kolkata")!
+        defer { NSTimeZone.default = zone }
+        XCTAssertEqual(try plan(#""free_period""#).statusLine, t("plan.free_until", vars: ["date": "31 March 2027"]))
+
+        XCTAssertEqual(try plan(#""subscription""#, sub("active")).statusLine, t("plan.renews", vars: vars))
+        XCTAssertEqual(try plan(#""subscription""#, sub("trialing")).statusLine, t("plan.first_payment", vars: vars))
+        XCTAssertEqual(try plan(#""subscription""#, sub("active", ending: true)).statusLine, t("plan.ends", vars: vars))
+        XCTAssertEqual(try plan(#""subscription""#, sub("past_due", ending: true)).statusLine, t("plan.app_past_due"))
+        XCTAssertNil(try plan(#""subscription""#).statusLine, "an officer who isn't the secretary isn't told the dates")
+        XCTAssertEqual(try plan("null").statusLine, t("plan.app_none"))
+
+        XCTAssertNil(try plan("null").assistantLine)
+        XCTAssertEqual(try plan("null", left: "3").assistantLine, t("plan.assistant_left", vars: ["left": 3, "total": 5]))
+        XCTAssertTrue(try plan("null").shows)
+    }
 }

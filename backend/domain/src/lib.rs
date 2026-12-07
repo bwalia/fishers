@@ -26,6 +26,7 @@ mod order;
 mod payment;
 /// Cross-cutting club activity events (AI, stats, notifications).
 pub mod platform;
+pub mod plan;
 mod profile;
 mod rbac;
 /// Season stats + Play-Cricket (ECB) profile links.
@@ -65,6 +66,7 @@ pub use invite::*;
 pub use motm::*;
 pub use order::*;
 pub use payment::*;
+pub use plan::{club_plan, days_left, reminder_due, PlanFeature, PlanSource, FREE_ASSISTANT_RUNS_A_MONTH};
 pub use platform::{MatchStatsDelta, PlatformActor, PlatformEvent, PlatformEventKind};
 pub use profile::*;
 pub use rbac::*;

@@ -119,7 +119,7 @@ config:
   # Optional integrations. Empty means unset — the API treats an empty
   # DLS_RESOURCE_TABLE as "use the built-in table". Credentials for the rest
   # (ANTHROPIC_API_KEY, STRIPE_*) live in the vault, not here.
-  agentModel: "claude-opus-5"
+  agentModel: "claude-opus-5-5"
   dlsResourceTable: ""
   ollamaUrl: ""
   ollamaModel: "llama3.1:8b"

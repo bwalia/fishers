@@ -17,8 +17,9 @@ mod motm;
 mod notifications;
 mod orders;
 mod payments;
+mod plans;
 pub(crate) mod scoreboard_share;
-mod selection;
+pub(crate) mod selection;
 mod stats;
 mod tournament;
 mod umpire;
@@ -101,6 +102,7 @@ fn api_v1() -> Router<AppState> {
         .merge(scoreboard_share::router())
         .merge(stats::router())
         .merge(orders::router())
+        .merge(plans::router())
         .merge(notifications::router())
         .merge(verification::router())
         .merge(venue_hire::router())

@@ -134,12 +134,26 @@ async fn agent_squad(
 ) -> ApiResult<Json<SquadProposalView>> {
     let event = load_event(&state, id).await?;
     require_selector(&state, &event, auth.user_id).await?;
+    Ok(Json(pick_with_assistant(&state, &event, auth.user_id).await?.0))
+}
+
+/// The assistant's pick for one fixture, on behalf of `requested_by`. Shared by
+/// the captain's button and by autopick (`services::autopick`), which runs it
+/// before a fixture for clubs that ask it to. With the pick, the run and the
+/// thread it was logged in, when the assistant ran at all.
+pub(crate) async fn pick_with_assistant(
+    state: &AppState,
+    event: &fishers_domain::Event,
+    requested_by: Uuid,
+) -> ApiResult<(SquadProposalView, Option<(Uuid, Uuid)>)> {
+    let id = event.id;
     let policy = selection_repo::policy_for_club(&state.pool, event.club_id).await?;
     if policy.selection_autonomy == "off" {
         return Err(ApiError::forbidden(
             "this club has the assistant switched off for selection",
         ));
     }
+    crate::rbac::require_plan(state, event.club_id, fishers_domain::PlanFeature::Assistant).await?;
 
     let candidates = selection_repo::candidates(&state.pool, id).await?;
     let requirements = selection_repo::requirements_for(&state.pool, id).await?;
@@ -147,7 +161,7 @@ async fn agent_squad(
 
     // No key, no model: hand back the deterministic pick rather than nothing.
     if !state.agent.is_enabled() {
-        return Ok(Json(SquadProposalView {
+        return Ok((SquadProposalView {
             source: "ranking".into(),
             announcement: Some(default_announcement(
                 &event.title,
@@ -163,7 +177,7 @@ async fn agent_squad(
             reserves: fallback.reserves,
             unmet_quotas: fallback.unmet_quotas,
             published: false,
-        }));
+        }, None));
     }
 
     let ranked = selection::rank(&candidates);
@@ -230,14 +244,13 @@ async fn agent_squad(
                 }
             })
             .collect(),
-        transcript: recent_transcript(&state, event.club_id, event.id).await?,
+        transcript: recent_transcript(state, event.club_id, event.id).await?,
         today: Utc::now().date_naive(),
     };
 
-    let run = agent_repo::start_run(
-        &state.pool,
-        // Selection runs are logged against the announcement thread when there
-        // is one, so a captain can see them next to the chat.
+    // Selection runs are logged against the announcement thread when there
+    // is one, so a captain can see them next to the chat.
+    let conversation_id =
         match chat_repo::conversation_for_announcement(&state.pool, event.club_id, Some(id)).await? {
             Some(conversation_id) => conversation_id,
             None => {
@@ -245,11 +258,8 @@ async fn agent_squad(
                     "create a chat thread for this club first — the assistant announces there",
                 ))
             }
-        },
-        auth.user_id,
-        state.agent.model(),
-    )
-    .await?;
+        };
+    let run = agent_repo::start_run(&state.pool, conversation_id, requested_by, state.agent.model()).await?;
 
     let outcome = match state.agent.pick_squad(&context).await {
         Ok(outcome) => outcome,
@@ -280,15 +290,15 @@ async fn agent_squad(
         selection_repo::set_squad(
             &state.pool,
             id,
-            auth.user_id,
+            requested_by,
             &decision.selected,
             &decision.reserves,
             true,
             policy.confirm_lead_hours,
         )
         .await?;
-        announce(&state, event.club_id, Some(id), &decision.announcement).await;
-        notify_squad(&state, id, "squad_published", &event.title, &decision.announcement).await;
+        announce(state, event.club_id, Some(id), &decision.announcement).await;
+        notify_squad(state, id, "squad_published", &event.title, &decision.announcement).await;
     }
 
     // Keep the ranking's numbers alongside the model's picks, so the captain
@@ -305,7 +315,7 @@ async fn agent_squad(
             .collect()
     };
 
-    Ok(Json(SquadProposalView {
+    Ok((SquadProposalView {
         source: "assistant".into(),
         selected: pick(&decision.selected),
         reserves: pick(&decision.reserves),
@@ -314,7 +324,28 @@ async fn agent_squad(
         concerns: decision.concerns,
         confidence: Some(decision.confidence),
         published: publish,
-    }))
+    }, Some((run.id, conversation_id))))
+}
+
+/// Make a side the fixture's and tell everyone: the squad is saved, posted in
+/// the club thread, and pushed to the players. For a squad the assistant
+/// proposed on its own and a captain has now approved.
+pub(crate) async fn publish_side(
+    state: &AppState,
+    event_id: Uuid,
+    decided_by: Uuid,
+    selected: &[Uuid],
+    reserves: &[Uuid],
+    announcement: &str,
+) -> ApiResult<()> {
+    let event = load_event(state, event_id).await?;
+    let policy = selection_repo::policy_for_club(&state.pool, event.club_id).await?;
+    selection_repo::set_squad(&state.pool, event_id, decided_by, selected, reserves, true, policy.confirm_lead_hours)
+        .await?;
+    announce(state, event.club_id, Some(event_id), announcement).await;
+    notify_squad(state, event_id, "squad_published", &event.title, announcement).await;
+    crate::services::platform_bus::squad_published(state, event.club_id, event_id, decided_by).await;
+    Ok(())
 }
 
 /// Announce the squad as it stands.
@@ -770,14 +801,10 @@ async fn notify_squad(state: &AppState, event_id: Uuid, kind: &str, title: &str,
             return;
         }
     };
+    // Kept in the bell as well as pushed: a player with no push set up still
+    // finds out they're picked the next time they open the app.
     for user_id in recipients {
-        if let Err(error) = state
-            .push
-            .send(&state.pool, user_id, kind, title, body, json!({ "event_id": event_id }))
-            .await
-        {
-            warn!(%error, "squad push failed");
-        }
+        state.notify_text(user_id, kind, title, body, json!({ "event_id": event_id })).await;
     }
 }
 

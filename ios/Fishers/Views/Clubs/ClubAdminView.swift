@@ -13,6 +13,9 @@ struct ClubAdminView: View {
     @StateObject private var store: ClubAdminStore
     @StateObject private var money: ClubMoneyStore
     @State private var tab: Tab = .roster
+    /// Nil until it loads, and for good on an API from before plans: the
+    /// section is only ever extra, so any failure just leaves it out.
+    @State private var plan: ClubPlan?
 
     enum Tab: String, CaseIterable, Identifiable {
         case roster = "Members"
@@ -56,7 +59,7 @@ struct ClubAdminView: View {
                 canInvite: role?.permissions.contains("invite_to_club") ?? false,
                 startAdding: startAdding
             )
-            case .settings: PolicyForm(store: store, canManage: isSecretary)
+            case .settings: PolicyForm(store: store, canManage: isSecretary, plan: plan)
             case .fees: FeesList(store: store, canChase: role?.isCaptain ?? false)
             case .payments: ClubPaymentsView(store: money)
             }
@@ -65,6 +68,7 @@ struct ClubAdminView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.load() }
         .task { await money.load() }
+        .task { plan = try? await FishersAPI.clubPlan(clubId: club.id) }
         .refreshable { await store.load() }
         .alert(tr("Something went wrong"), isPresented: store.errorBinding) {
             Button(t("rest.ok"), role: .cancel) { store.errorMessage = nil }
@@ -449,9 +453,24 @@ private struct RoleSheet: View {
 private struct PolicyForm: View {
     @ObservedObject var store: ClubAdminStore
     let canManage: Bool
+    let plan: ClubPlan?
 
     var body: some View {
         Form {
+            // Next to the assistant's setting, because the free runs it counts
+            // are the assistant's. Status only: no way to buy, nor a word on
+            // where to (App Store 3.1.1).
+            if let plan, plan.shows {
+                Section {
+                    if let status = plan.statusLine { Text(status) }
+                    if let assistant = plan.assistantLine {
+                        Text(assistant).font(.caption).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text(t("plan.title"))
+                }
+            }
+
             if let settings = store.settings {
                 Section {
                     Picker(tr("The assistant"), selection: autonomy) {

@@ -26,6 +26,8 @@ data class ClubAdminState(
     val settings: ClubSettings? = null,
     /** Captains and above. Null for anyone else, and the tab says so. */
     val fees: OutstandingFees? = null,
+    /** Null until read, and for good from an API from before plans. */
+    val plan: ClubPlan? = null,
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val isChasing: Boolean = false,
@@ -68,8 +70,16 @@ class ClubAdminViewModel(
             val settings = runCatching { api.settings(clubId) }.getOrNull()
             // A 403 for a plain member: no fees to show them, and nothing wrong.
             val fees = runCatching { api.outstandingFees(clubId) }.getOrNull()
+            // A 404 from an older API, or anything else: no plan section, and the rest loads.
+            val plan = runCatching { api.plan(clubId) }.getOrNull()
             _state.update {
-                it.copy(isLoading = false, role = role ?: it.role, settings = settings ?: it.settings, fees = fees)
+                it.copy(
+                    isLoading = false,
+                    role = role ?: it.role,
+                    settings = settings ?: it.settings,
+                    fees = fees,
+                    plan = plan ?: it.plan,
+                )
             }
         }
     }

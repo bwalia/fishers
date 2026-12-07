@@ -499,3 +499,41 @@ pub async fn mark_fee_reminded(
     .await?;
     Ok(())
 }
+
+/// Matches whose club has autopick on and whose side the assistant should
+/// pick now: inside the club's lead time, not yet tried, still on, and with
+/// nobody picked yet — a captain who got there first keeps their side.
+pub async fn autopick_due(pool: &PgPool, limit: i64) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        r#"
+        SELECT e.id FROM events e
+        JOIN clubs c ON c.id = e.club_id
+        WHERE c.autopick_lead_hours > 0
+          AND c.selection_autonomy <> 'off'
+          AND e.autopicked_at IS NULL
+          AND e.status = 'scheduled'
+          AND e.event_subtype IN ('friendly', 'league_match', 'tournament')
+          AND e.start_at > NOW()
+          AND e.start_at <= NOW() + make_interval(hours => c.autopick_lead_hours)
+          AND NOT EXISTS (
+              SELECT 1 FROM event_invites i
+              WHERE i.event_id = e.id AND i.selection_state IN ('selected', 'confirmed', 'reserve')
+          )
+        ORDER BY e.start_at
+        LIMIT $1
+        "#,
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+}
+
+/// Take a fixture for autopick. Only one caller gets true, so two API
+/// replicas never pick the same side twice.
+pub async fn claim_autopick(pool: &PgPool, event_id: Uuid) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query("UPDATE events SET autopicked_at = NOW() WHERE id = $1 AND autopicked_at IS NULL")
+        .bind(event_id)
+        .execute(pool)
+        .await?;
+    Ok(done.rows_affected() == 1)
+}

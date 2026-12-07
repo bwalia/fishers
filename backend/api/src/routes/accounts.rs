@@ -32,7 +32,7 @@ use validator::Validate;
 
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
-use crate::rbac::{require_accounts_access, require_secretary, AccountsAccess};
+use crate::rbac::{require_accounts_access, require_accounts_write, require_secretary, AccountsAccess};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -309,7 +309,7 @@ async fn create_period(
     Path(club_id): Path<Uuid>,
     Json(body): Json<CreatePeriodRequest>,
 ) -> ApiResult<Json<AccountPeriod>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     if body.ends_on <= body.starts_on {
         return Err(ApiError::bad_request("the year has to end after it starts"));
@@ -403,7 +403,7 @@ async fn update_period(
     Path((club_id, pid)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdatePeriodRequest>,
 ) -> ApiResult<Json<AccountPeriod>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     let before = period_or_404(&state, club_id, pid).await?;
     // The words can be finished after the books close — the report is often
@@ -432,7 +432,7 @@ async fn close_period(
     auth: AuthUser,
     Path((club_id, pid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<AccountsReport>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     let period = period_or_404(&state, club_id, pid).await?;
     ensure_open(&period)?;
     let mut tx = state.pool.begin().await?;
@@ -452,7 +452,7 @@ async fn reopen_period(
     Path((club_id, pid)): Path<(Uuid, Uuid)>,
     Json(body): Json<ReopenPeriodRequest>,
 ) -> ApiResult<Json<AccountPeriod>> {
-    let access = require_accounts_access(&state, club_id, auth.user_id).await?;
+    let access = require_accounts_write(&state, club_id, auth.user_id).await?;
     if !access.is_owner {
         return Err(ApiError::forbidden("only the club owner can reopen a closed year"));
     }
@@ -534,7 +534,7 @@ async fn create_transaction(
     Path((club_id, pid)): Path<(Uuid, Uuid)>,
     Json(body): Json<CreateTransactionRequest>,
 ) -> ApiResult<Json<AccountTransaction>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     let period = period_or_404(&state, club_id, pid).await?;
     ensure_open(&period)?;
@@ -585,7 +585,7 @@ async fn update_transaction(
     Path((club_id, tid)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateTransactionRequest>,
 ) -> ApiResult<Json<AccountTransaction>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     let mut tx = state.pool.begin().await?;
     let before = repo::get_transaction(&mut tx, club_id, tid)
@@ -641,7 +641,7 @@ async fn void_transaction(
     Path((club_id, tid)): Path<(Uuid, Uuid)>,
     Json(body): Json<VoidRequest>,
 ) -> ApiResult<Json<AccountTransaction>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     let mut tx = state.pool.begin().await?;
     let before = repo::get_transaction(&mut tx, club_id, tid)
@@ -683,7 +683,7 @@ async fn create_category(
     Path(club_id): Path<Uuid>,
     Json(body): Json<CreateCategoryRequest>,
 ) -> ApiResult<Json<AccountCategory>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     let mut tx = state.pool.begin().await?;
     let c = repo::create_category(&mut tx, club_id, &body).await?;
@@ -699,7 +699,7 @@ async fn update_category(
     Path((club_id, cid)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateCategoryRequest>,
 ) -> ApiResult<Json<AccountCategory>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     let before = repo::get_category(&state.pool, club_id, cid)
         .await?
@@ -747,7 +747,7 @@ async fn create_money_account(
     Path(club_id): Path<Uuid>,
     Json(body): Json<CreateMoneyAccountRequest>,
 ) -> ApiResult<Json<MoneyAccount>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     if !money_kind_ok(&body.kind) {
         return Err(ApiError::bad_request("kind is bank, cash, supplier_credit or provider"));
@@ -774,7 +774,7 @@ async fn update_money_account(
     Path((club_id, aid)): Path<(Uuid, Uuid)>,
     Json(body): Json<UpdateMoneyAccountRequest>,
 ) -> ApiResult<Json<MoneyAccount>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     let before = check_money_account(&state, club_id, aid).await?;
     let mut tx = state.pool.begin().await?;
@@ -794,7 +794,7 @@ async fn set_balance(
     Path((club_id, aid)): Path<(Uuid, Uuid)>,
     Json(body): Json<SetAccountBalanceRequest>,
 ) -> ApiResult<Json<Vec<MoneyAccountPosition>>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     check_money_account(&state, club_id, aid).await?;
     let period = period_or_404(&state, club_id, body.period_id).await?;
     ensure_open(&period)?;
@@ -926,7 +926,7 @@ async fn create_debt(
     Path(club_id): Path<Uuid>,
     Json(body): Json<CreateDebtRequest>,
 ) -> ApiResult<Json<DebtPosition>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     validate_debt(&body)?;
     let mut tx = state.pool.begin().await?;
     let id = raise_debt(&state, &mut tx, club_id, &body, auth.user_id).await?;
@@ -1055,7 +1055,7 @@ async fn settle_debt(
     Path((club_id, did)): Path<(Uuid, Uuid)>,
     Json(body): Json<SettleDebtRequest>,
 ) -> ApiResult<Json<DebtPosition>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     if let Some(aid) = body.money_account_id {
         check_money_account(&state, club_id, aid).await?;
@@ -1080,7 +1080,7 @@ async fn void_debt(
     Path((club_id, did)): Path<(Uuid, Uuid)>,
     Json(body): Json<VoidRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     let mut tx = state.pool.begin().await?;
     let debt = repo::debt_now(&mut tx, club_id, did)
@@ -1104,7 +1104,7 @@ async fn void_settlement(
     Path((club_id, sid)): Path<(Uuid, Uuid)>,
     Json(body): Json<VoidRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     let (_, status) = repo::settlement_period(&state.pool, club_id, sid)
         .await?
@@ -1229,7 +1229,7 @@ async fn accept_transfers(
     Path((club_id, pid)): Path<(Uuid, Uuid)>,
     Json(body): Json<AcceptTransfersRequest>,
 ) -> ApiResult<Json<AcceptTransfersOutcome>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     let period = period_or_404(&state, club_id, pid).await?;
     ensure_open(&period)?;
     check_money_account(&state, club_id, body.bank_account_id).await?;
@@ -1329,7 +1329,7 @@ async fn accept_payments(
     Path((club_id, pid)): Path<(Uuid, Uuid)>,
     Json(body): Json<AcceptPaymentsRequest>,
 ) -> ApiResult<Json<AcceptOutcome>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     let period = period_or_404(&state, club_id, pid).await?;
     ensure_open(&period)?;
     check_money_account(&state, club_id, body.money_account_id).await?;
@@ -1407,7 +1407,7 @@ async fn raise_unpaid_fees(
     Path((club_id, pid)): Path<(Uuid, Uuid)>,
     Json(body): Json<RaiseUnpaidFeesRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     let period = period_or_404(&state, club_id, pid).await?;
     ensure_open(&period)?;
     let fees = repo::unpaid_fees(&state.pool, club_id, period.starts_on, period.ends_on).await?;
@@ -1458,7 +1458,7 @@ async fn create_stock_item(
     Path(club_id): Path<Uuid>,
     Json(body): Json<CreateStockItemRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     body.validate()?;
     let mut tx = state.pool.begin().await?;
     let id = repo::create_stock_item(&mut tx, club_id, &body.name).await?;
@@ -1474,7 +1474,7 @@ async fn set_stock_count(
     Path((club_id, item)): Path<(Uuid, Uuid)>,
     Json(body): Json<SetStockCountRequest>,
 ) -> ApiResult<Json<Vec<StockPosition>>> {
-    require_accounts_access(&state, club_id, auth.user_id).await?;
+    require_accounts_write(&state, club_id, auth.user_id).await?;
     if !repo::stock_item_belongs(&state.pool, club_id, item).await? {
         return Err(ApiError::not_found("no such stock item"));
     }
