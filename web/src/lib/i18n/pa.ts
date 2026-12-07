@@ -5978,4 +5978,7 @@ export const pa: Dict = {
   "cl.autopick": "ਟੀਮ ਆਪਣੇ ਆਪ ਚੁਣੋ",
   "cl.autopick_hint": "ਮੈਚ ਤੋਂ ਇੰਨੇ ਘੰਟੇ ਪਹਿਲਾਂ, ਕਦੇ ਨਹੀਂ ਲਈ 0। ਸਹਾਇਕ ਚੁਣਦਾ ਹੈ; ਉੱਪਰ ਵਾਲੀ ਸੈਟਿੰਗ ਤੈਅ ਕਰਦੀ ਹੈ ਕਿ ਪਹਿਲਾਂ ਕਪਤਾਨ ਵੇਖੇ ਜਾਂ ਨਹੀਂ।",
 
+  // MARK: Assistant suggestions: the announcement kind
+  "le.post_to_the_thread": "ਗੱਲਬਾਤ ਵਿੱਚ ਪਾਓ",
+
 };

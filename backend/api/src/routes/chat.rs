@@ -42,9 +42,25 @@ async fn list_conversations(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> ApiResult<Json<Vec<ConversationSummary>>> {
-    Ok(Json(
-        chat_repo::list_for_user(&state.pool, auth.user_id).await?,
-    ))
+    let mut threads = chat_repo::list_for_user(&state.pool, auth.user_id).await?;
+    for thread in threads.iter_mut().filter(|t| t.pending_proposals > 0) {
+        if !may_act_on_proposals(&state, thread.club_id, auth.user_id).await {
+            thread.pending_proposals = 0;
+        }
+    }
+    Ok(Json(threads))
+}
+
+/// The assistant's suggestions are for whoever can apply them. In a club
+/// thread that's the secretary and the captains: a player in the announcement
+/// thread must not see the side autopick suggested before a captain decides.
+async fn may_act_on_proposals(state: &AppState, club_id: Option<Uuid>, user_id: Uuid) -> bool {
+    match club_id {
+        None => true,
+        Some(club_id) => crate::rbac::role_in_club(state, club_id, user_id)
+            .await
+            .is_ok_and(|role| role.can(Permission::UseAdminAssistant)),
+    }
 }
 
 /// A group chat bigger than this is a club or team thread by another name.
@@ -249,7 +265,10 @@ async fn list_proposals(
     auth: AuthUser,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<AgentProposal>>> {
-    require_thread_member(&state, id, auth.user_id).await?;
+    let conversation = require_thread_member(&state, id, auth.user_id).await?;
+    if !may_act_on_proposals(&state, conversation.club_id, auth.user_id).await {
+        return Ok(Json(Vec::new()));
+    }
     Ok(Json(
         agent_repo::list_proposals(&state.pool, id, false).await?,
     ))

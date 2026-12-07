@@ -45,6 +45,22 @@ data class ChatMessage(
     val isSystem: Boolean get() = kind == "system"
 }
 
+/**
+ * Something the assistant thinks needs doing — the side autopick chose, a
+ * reminder to post. The server sends these only to whoever can apply them
+ * (the secretary and the captains), so a player is never shown one.
+ */
+@Serializable
+data class AgentProposal(
+    val id: String,
+    /** `availability` | `squad` | `announcement` | `payment_chase` */
+    val kind: String,
+    val status: String,
+    val rationale: String = "",
+) {
+    val isPending: Boolean get() = status == "pending"
+}
+
 @Serializable
 data class PostMessageRequest(val body: String)
 

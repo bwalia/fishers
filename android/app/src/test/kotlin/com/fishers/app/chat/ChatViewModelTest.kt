@@ -208,4 +208,76 @@ class ChatViewModelTest {
         assertFalse(person.isAgent)
         assertFalse(person.isSystem)
     }
+
+    // ---- the assistant's suggestions ----
+
+    private fun proposal(id: String, status: String = "pending") =
+        AgentProposal(id = id, kind = "squad", status = status, rationale = "Eleven who said yes")
+
+    /**
+     * The autopick suggestion: shown to the captain with the thread, and one
+     * tap announces the side — so the thread is loaded again to show it.
+     */
+    @Test
+    fun `applying a suggestion announces it and the thread reloads`() = runTest(dispatcher.scheduler) {
+        var applied: String? = null
+        var loads = 0
+        val model = ChatThreadViewModel(object : FakeFishersApi() {
+            override suspend fun messages(id: String) = List(++loads) { message("$it") }
+            override suspend fun markRead(id: String, body: MarkReadRequest) = Unit
+            override suspend fun proposals(id: String) =
+                if (applied == null) listOf(proposal("p1"), proposal("old", status = "applied"))
+                else emptyList()
+            override suspend fun applyProposal(id: String) = proposal(id, "applied").also { applied = id }
+        }, "c1")
+        model.load()
+        advanceUntilIdle()
+
+        assertEquals("only what still waits on a captain", listOf("p1"), model.state.value.proposals.map { it.id })
+
+        model.decide(model.state.value.proposals.single(), apply = true)
+        advanceUntilIdle()
+
+        assertEquals("p1", applied)
+        assertTrue(model.state.value.proposals.isEmpty())
+        assertEquals("the announcement is on screen", 2, model.state.value.messages.size)
+        assertFalse(model.state.value.isDeciding)
+    }
+
+    @Test
+    fun `turning a suggestion down drops it and keeps the thread as it is`() = runTest(dispatcher.scheduler) {
+        var dismissed: String? = null
+        var loads = 0
+        val model = ChatThreadViewModel(object : FakeFishersApi() {
+            override suspend fun messages(id: String) = listOf(message("1")).also { loads++ }
+            override suspend fun markRead(id: String, body: MarkReadRequest) = Unit
+            override suspend fun proposals(id: String) = listOf(proposal("p1"))
+            override suspend fun dismissProposal(id: String) = proposal(id, "dismissed").also { dismissed = id }
+        }, "c1")
+        model.load()
+        advanceUntilIdle()
+
+        model.decide(model.state.value.proposals.single(), apply = false)
+        advanceUntilIdle()
+
+        assertEquals("p1", dismissed)
+        assertTrue(model.state.value.proposals.isEmpty())
+        assertEquals("no reload", 1, loads)
+    }
+
+    /** A player gets none from the server; an older server can't answer. Either way, the thread. */
+    @Test
+    fun `no suggestions is not an error`() = runTest(dispatcher.scheduler) {
+        val model = ChatThreadViewModel(object : FakeFishersApi() {
+            override suspend fun messages(id: String) = listOf(message("1"))
+            override suspend fun markRead(id: String, body: MarkReadRequest) = Unit
+            override suspend fun proposals(id: String): List<AgentProposal> = throw IOException("404")
+        }, "c1")
+        model.load()
+        advanceUntilIdle()
+
+        assertTrue(model.state.value.proposals.isEmpty())
+        assertEquals(1, model.state.value.messages.size)
+        assertNull(model.state.value.error)
+    }
 }
