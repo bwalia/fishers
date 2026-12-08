@@ -123,13 +123,13 @@ pub async fn require_captain_or_secretary(
 /// is a way to pay for it. Without the plan the assistant still runs a few
 /// times a month, so a club can see what it would be paying for.
 pub async fn require_plan(state: &AppState, club_id: Uuid, feature: PlanFeature) -> ApiResult<()> {
-    if !state.stripe.sells_club_plan() {
+    if !state.billing.snapshot().on_sale() {
         return Ok(());
     }
     let row = plans_repo::club_plan(&state.pool, club_id)
         .await?
         .ok_or_else(|| ApiError::not_found("club not found"))?;
-    if club_plan(chrono::Utc::now(), row.plan_free_until, row.status.as_deref()).is_some() {
+    if club_plan(chrono::Utc::now(), row.plan_free_until, row.plan_paid_until, row.status.as_deref()).is_some() {
         return Ok(());
     }
     // ponytail: two runs started in the same second can both take the last

@@ -108,20 +108,30 @@ impl PayoutCrypto {
 
     /// Seal for one club. Returns `(nonce ‖ ciphertext, key_id)`.
     pub fn seal(&self, club_id: Uuid, details: &SealedDetails) -> (Vec<u8>, String) {
+        self.seal_value(club_id.as_bytes(), details)
+    }
+
+    pub fn open(&self, club_id: Uuid, sealed: &[u8], key_id: &str) -> Result<SealedDetails, CryptoError> {
+        self.open_value(club_id.as_bytes(), sealed, key_id)
+    }
+
+    /// Seal anything as JSON, bound to `aad`: it opens only with the same
+    /// label, so a value sealed for one purpose can't be passed off as another.
+    pub fn seal_value<T: Serialize>(&self, aad: &[u8], value: &T) -> (Vec<u8>, String) {
         let (id, key) = &self.keys[0];
         let cipher = Aes256Gcm::new_from_slice(key).expect("32-byte key");
         let mut nonce = [0u8; NONCE_LEN];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
-        let plaintext = serde_json::to_vec(details).expect("serialisable");
+        let plaintext = serde_json::to_vec(value).expect("serialisable");
         let sealed = cipher
-            .encrypt(Nonce::from_slice(&nonce), Payload { msg: &plaintext, aad: club_id.as_bytes() })
+            .encrypt(Nonce::from_slice(&nonce), Payload { msg: &plaintext, aad })
             .expect("AES-GCM encryption does not fail for in-memory input");
         let mut out = nonce.to_vec();
         out.extend_from_slice(&sealed);
         (out, id.clone())
     }
 
-    pub fn open(&self, club_id: Uuid, sealed: &[u8], key_id: &str) -> Result<SealedDetails, CryptoError> {
+    pub fn open_value<T: serde::de::DeserializeOwned>(&self, aad: &[u8], sealed: &[u8], key_id: &str) -> Result<T, CryptoError> {
         let (_, key) = self.keys.iter().find(|(id, _)| id == key_id).ok_or(CryptoError::UnknownKey)?;
         if sealed.len() <= NONCE_LEN {
             return Err(CryptoError::Corrupt);
@@ -129,7 +139,7 @@ impl PayoutCrypto {
         let (nonce, body) = sealed.split_at(NONCE_LEN);
         let cipher = Aes256Gcm::new_from_slice(key).expect("32-byte key");
         let plaintext = cipher
-            .decrypt(Nonce::from_slice(nonce), Payload { msg: body, aad: club_id.as_bytes() })
+            .decrypt(Nonce::from_slice(nonce), Payload { msg: body, aad })
             .map_err(|_| CryptoError::Corrupt)?;
         serde_json::from_slice(&plaintext).map_err(|_| CryptoError::Corrupt)
     }

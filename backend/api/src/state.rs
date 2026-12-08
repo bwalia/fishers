@@ -13,7 +13,11 @@ pub struct AppState {
     pub jwt_secret: String,
     pub access_ttl_secs: i64,
     pub refresh_ttl_secs: i64,
+    /// Match fees and tickets, from the vault's STRIPE_* values. The Club plan
+    /// uses `billing`, which the admin page can set up instead.
     pub stripe: StripeClient,
+    /// How the Club plan is paid for; see `services::billing`.
+    pub billing: crate::services::billing::Billing,
     pub push: PushService,
     /// Reads chat threads and proposes admin; disabled without ANTHROPIC_API_KEY.
     pub agent: AgentService,
@@ -91,12 +95,14 @@ impl AppState {
         let live = crate::live::Live::spawn(pool.clone());
         let payout_crypto = crate::services::payout_crypto::PayoutCrypto::from_env(&jwt_secret);
         let pay_links = crate::services::pay_links::PayLinkKeys::new(&jwt_secret);
+        let stripe = StripeClient::from_env();
         Self {
             pool,
             jwt_secret,
             access_ttl_secs,
             refresh_ttl_secs,
-            stripe: StripeClient::from_env(),
+            billing: crate::services::billing::Billing::new(stripe.clone()),
+            stripe,
             push,
             agent: AgentService::from_env(),
             email: EmailService::from_env(),
