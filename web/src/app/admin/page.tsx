@@ -272,6 +272,9 @@ type PlanStats = {
   clubs: {
     free_period: number;
     subscribed: number;
+    /// Absent from servers before bank transfers.
+    paid_by_transfer?: number;
+    transfers_waiting?: number;
     first_payment_due: number;
     past_due: number;
     lapsed: number;
@@ -293,7 +296,7 @@ function PlanPanel() {
   const c = p.clubs;
   return (
     <Panel title={t("plan.title")} icon="shop">
-      {!p.for_sale && <p className="muted">{t("plan.admin_not_on_sale")}</p>}
+      {!p.for_sale && <p className="muted">{t("plan.admin_not_set_up")}</p>}
       {p.monthly_revenue.length === 0 ? (
         <p className="muted">{t("plan.admin_no_revenue")}</p>
       ) : (
@@ -306,11 +309,18 @@ function PlanPanel() {
         ))
       )}
       <Row label={t("plan.admin_subscribed")} value={c.subscribed} />
+      {c.paid_by_transfer !== undefined && <Row label={t("plan.admin_by_transfer")} value={c.paid_by_transfer} />}
+      {c.transfers_waiting !== undefined && (
+        <Row label={t("plan.admin_transfers_waiting")} value={c.transfers_waiting} bad={c.transfers_waiting > 0} />
+      )}
       <Row label={t("plan.admin_first_payment")} value={c.first_payment_due} muted />
       <Row label={t("plan.admin_past_due")} value={c.past_due} bad={c.past_due > 0} />
       <Row label={t("plan.admin_free")} value={c.free_period} />
       <Row label={t("plan.admin_ending")} value={c.ending_in_30_days} />
       <Row label={t("plan.admin_lapsed")} value={c.lapsed} />
+      <p>
+        <Link href="/admin/billing">{t("plan.admin_set_up")}</Link>
+      </p>
     </Panel>
   );
 }

@@ -74,6 +74,8 @@ pub fn reminder_due(days_left: i64, free_days: i64, sent: Option<i32>) -> Option
 #[serde(rename_all = "snake_case")]
 pub enum PlanSource {
     Subscription,
+    /// A year paid by bank transfer, confirmed by the admin.
+    Paid,
     /// The founding period, or a new club's first 30 days.
     FreePeriod,
 }
@@ -85,15 +87,18 @@ fn subscription_is_live(status: &str) -> bool {
     matches!(status, "active" | "trialing" | "past_due")
 }
 
-/// Whether the club has the plan, and why. A subscription wins over the free
-/// period, so a club that subscribed early sees that it has.
+/// Whether the club has the plan, and why. A subscription wins over a paid
+/// year, and both over the free period, so a club that paid early sees that it has.
 pub fn club_plan(
     now: DateTime<Utc>,
     free_until: DateTime<Utc>,
+    paid_until: Option<DateTime<Utc>>,
     subscription_status: Option<&str>,
 ) -> Option<PlanSource> {
     if subscription_status.is_some_and(subscription_is_live) {
         Some(PlanSource::Subscription)
+    } else if paid_until.is_some_and(|p| now < p) {
+        Some(PlanSource::Paid)
     } else if now < free_until {
         Some(PlanSource::FreePeriod)
     } else {
@@ -112,20 +117,20 @@ mod tests {
 
     #[test]
     fn inside_the_free_period_the_club_has_the_plan() {
-        assert_eq!(club_plan(now(), now() + Duration::days(3), None), Some(PlanSource::FreePeriod));
+        assert_eq!(club_plan(now(), now() + Duration::days(3), None, None), Some(PlanSource::FreePeriod));
     }
 
     #[test]
     fn after_the_free_period_without_a_subscription_it_does_not() {
-        assert_eq!(club_plan(now(), now() - Duration::seconds(1), None), None);
-        assert_eq!(club_plan(now(), now(), None), None);
+        assert_eq!(club_plan(now(), now() - Duration::seconds(1), None, None), None);
+        assert_eq!(club_plan(now(), now(), None, None), None);
     }
 
     #[test]
     fn a_live_subscription_gives_the_plan_whatever_the_date() {
         let ended = now() - Duration::days(90);
         for status in ["active", "trialing", "past_due"] {
-            assert_eq!(club_plan(now(), ended, Some(status)), Some(PlanSource::Subscription), "{status}");
+            assert_eq!(club_plan(now(), ended, None, Some(status)), Some(PlanSource::Subscription), "{status}");
         }
     }
 
@@ -133,9 +138,9 @@ mod tests {
     fn a_dead_subscription_falls_back_to_the_free_period() {
         let ended = now() - Duration::days(1);
         for status in ["canceled", "unpaid", "incomplete", "incomplete_expired", "paused"] {
-            assert_eq!(club_plan(now(), ended, Some(status)), None, "{status}");
+            assert_eq!(club_plan(now(), ended, None, Some(status)), None, "{status}");
             assert_eq!(
-                club_plan(now(), now() + Duration::days(1), Some(status)),
+                club_plan(now(), now() + Duration::days(1), None, Some(status)),
                 Some(PlanSource::FreePeriod),
                 "{status}"
             );
@@ -181,8 +186,20 @@ mod tests {
     #[test]
     fn subscribing_inside_the_free_period_shows_as_subscribed() {
         assert_eq!(
-            club_plan(now(), now() + Duration::days(20), Some("trialing")),
+            club_plan(now(), now() + Duration::days(20), None, Some("trialing")),
             Some(PlanSource::Subscription)
         );
+    }
+
+    #[test]
+    fn a_paid_year_counts_until_it_ends_and_a_live_subscription_still_wins() {
+        let ended = now() - Duration::days(1);
+        let paid = Some(now() + Duration::days(200));
+        assert_eq!(club_plan(now(), ended, paid, None), Some(PlanSource::Paid));
+        assert_eq!(club_plan(now(), ended, Some(ended), Some("canceled")), None);
+        // Paid early, inside the free period: the payment is what they see.
+        assert_eq!(club_plan(now(), now() + Duration::days(9), paid, None), Some(PlanSource::Paid));
+        // Subscribed by card to start after the paid year.
+        assert_eq!(club_plan(now(), ended, paid, Some("trialing")), Some(PlanSource::Subscription));
     }
 }

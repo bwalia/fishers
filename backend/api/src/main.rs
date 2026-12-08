@@ -60,13 +60,15 @@ async fn main() -> anyhow::Result<()> {
 
     let push = fishers_notifications::PushService::from_env();
     let email = fishers_notifications::EmailService::from_env();
-    let plan_on_sale = fishers_payments::StripeClient::from_env().sells_club_plan();
-    fishers_jobs::spawn_scheduler(pool.clone(), push.clone(), email, plan_on_sale);
+    let state = AppState::new(pool.clone(), jwt_secret, push.clone());
+    // Before the scheduler's first tick, so it knows whether the plan is on sale.
+    state.billing.reload(&state.pool, &state.payout_crypto).await;
+    state.billing.spawn_refresh(state.pool.clone(), state.payout_crypto.clone());
+    fishers_jobs::spawn_scheduler(pool.clone(), push, email, state.billing.on_sale_flag());
     // Scores from the wider game, read on a budget of its own. Silent without
     // CRICKET_FEED_KEY, which is how int and test stay out of prod's allowance.
-    fishers_jobs::world_cricket::spawn(pool.clone());
+    fishers_jobs::world_cricket::spawn(pool);
 
-    let state = AppState::new(pool, jwt_secret, push);
     services::motm::spawn_sweeper(state.clone());
     services::autopick::spawn(state.clone());
 

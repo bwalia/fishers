@@ -9715,3 +9715,17 @@ label.statement-line { cursor: pointer; min-height: 44px; font-size: 1rem; font-
 .check-row.inline { margin: 0; align-items: center; min-height: 44px; }
 .check-row.inline input[type="checkbox"] { margin-top: 0; }
 .group-prices { margin-top: var(--s2); }
+
+/* The Club plan's bank-transfer option, under the card buttons. */
+.plan-transfer { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border); }
+.plan-transfer h3 { margin: 0 0 .35rem; }
+
+/* Admin: Club plan prices and payments. */
+.bill-steps { list-style: none; margin: 0 0 var(--s2); padding: 0; display: grid; gap: .35rem; }
+.bill-steps li { display: flex; gap: .5rem; align-items: baseline; }
+.bill-steps li.ok { color: var(--fg-muted); }
+.bill-steps li.bad { color: var(--red-600); font-weight: 600; }
+.bill-list { list-style: none; margin: 0 0 var(--s2); padding: 0; display: grid; gap: .5rem; }
+.bill-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.bill-list li > span { flex: 1 1 14rem; }
+.plan-transfer > summary { cursor: pointer; font-weight: 600; }

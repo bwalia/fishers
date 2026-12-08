@@ -71,6 +71,15 @@ async fn create_intent(
     Ok(Json(intent))
 }
 
+/// Good if either secret verifies; unconfigured only if neither is set.
+fn either(a: WebhookVerification, b: WebhookVerification) -> WebhookVerification {
+    match (a, b) {
+        (WebhookVerification::Ok, _) | (_, WebhookVerification::Ok) => WebhookVerification::Ok,
+        (WebhookVerification::Unconfigured, other) | (other, WebhookVerification::Unconfigured) => other,
+        (bad, _) => bad,
+    }
+}
+
 /// What we read out of a Stripe event. The rest of the payload is ignored.
 #[derive(Deserialize)]
 struct StripeEvent {
@@ -158,10 +167,13 @@ async fn webhook(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
 
-    match state.stripe.verify_webhook_signature(
-        &body,
-        signature,
-        chrono::Utc::now().timestamp(),
+    // Two endpoints can sign: the vault's, for match fees and tickets, and the
+    // one the admin page made for the Club plan. Either will do.
+    let now = chrono::Utc::now().timestamp();
+    let billing = state.billing.snapshot();
+    match either(
+        state.stripe.verify_webhook_signature(&body, signature, now),
+        billing.stripe.verify_webhook_signature(&body, signature, now),
     ) {
         WebhookVerification::Ok => {}
         WebhookVerification::Unconfigured => {

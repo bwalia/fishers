@@ -12,6 +12,9 @@
 //! before it is switched on. The call below is deliberately one function, so
 //! that change lands in one place.
 
+mod setup;
+pub use setup::{BillingKeys, PromoCode, PromoLength, StripeAccount, StripeSetup};
+
 use fishers_domain::{CreatePaymentIntentRequest, PaymentIntentResponse, PaymentStatus};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
@@ -24,9 +27,15 @@ type HmacSha256 = Hmac<Sha256>;
 /// cannot be replayed tomorrow.
 const MAX_SIGNATURE_AGE_SECS: i64 = 300;
 
-const PAYMENT_INTENTS_URL: &str = "https://api.stripe.com/v1/payment_intents";
-const CHECKOUT_SESSIONS_URL: &str = "https://api.stripe.com/v1/checkout/sessions";
-const BILLING_PORTAL_URL: &str = "https://api.stripe.com/v1/billing_portal/sessions";
+const STRIPE_API: &str = "https://api.stripe.com";
+const PAYMENT_INTENTS_URL: &str = "/v1/payment_intents";
+const CHECKOUT_SESSIONS_URL: &str = "/v1/checkout/sessions";
+const BILLING_PORTAL_URL: &str = "/v1/billing_portal/sessions";
+
+/// The API version the admin page's set-up calls are written against. Stripe
+/// changed the shape of promotion codes and the billing page's options in it,
+/// and an account's own default could be older or newer than that.
+const SETUP_VERSION: &str = "2025-09-30.clover";
 
 /// Stripe is in the request path of somebody tapping Pay. It answers in well
 /// under a second normally; past this the caller gets an error they can retry
@@ -79,6 +88,12 @@ pub struct StripeClient {
     /// ring, so they arrive from the vault with the keys.
     pub club_price_month: Option<String>,
     pub club_price_year: Option<String>,
+    /// The billing page's settings, made by the admin page. Without one,
+    /// Stripe uses the account's default — which has to have been saved in
+    /// the dashboard first, the step this exists to spare people.
+    pub portal_configuration: Option<String>,
+    /// STRIPE_API_BASE: a stand-in for Stripe when testing locally. Unset is Stripe.
+    api_base: Option<String>,
     http: reqwest::Client,
 }
 
@@ -112,8 +127,33 @@ impl StripeClient {
             webhook_secret,
             club_price_month: std::env::var("STRIPE_CLUB_PRICE_MONTH").ok().filter(|s| !s.is_empty()),
             club_price_year: std::env::var("STRIPE_CLUB_PRICE_YEAR").ok().filter(|s| !s.is_empty()),
+            api_base: std::env::var("STRIPE_API_BASE").ok().filter(|s| !s.is_empty()),
             ..Self::default()
         }
+    }
+
+    /// The Club plan's client once the admin page has a key: its account, its
+    /// webhook and its prices, keeping where this one talks to.
+    pub fn for_billing(&self, b: BillingKeys) -> Self {
+        Self {
+            secret_key: Some(b.secret_key),
+            publishable_key: None,
+            webhook_secret: b.webhook_secret,
+            club_price_month: b.price_month,
+            club_price_year: b.price_year,
+            portal_configuration: b.portal_configuration,
+            api_base: self.api_base.clone(),
+            http: self.http.clone(),
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.api_base.as_deref().unwrap_or(STRIPE_API))
+    }
+
+    /// The set-up calls the admin page makes, with a key that is not yet saved.
+    pub fn setup<'a>(&'a self, key: &'a str) -> StripeSetup<'a> {
+        StripeSetup { stripe: self, key }
     }
 
     /// Whether this ring sells the Club plan. All three are needed: a key to
@@ -164,7 +204,7 @@ impl StripeClient {
         if let Some(t) = trial_end.as_deref() {
             form.push(("subscription_data[trial_end]", t));
         }
-        let session: StripeSession = self.post(key, CHECKOUT_SESSIONS_URL, &form).await?;
+        let session: StripeSession = self.post(key, &self.url(CHECKOUT_SESSIONS_URL), &form).await?;
         info!(club_id = %c.club_id, session = %session.id, "opened a Club plan checkout");
         session.url.ok_or_else(|| anyhow::anyhow!("Stripe returned a checkout session with no page"))
     }
@@ -173,8 +213,11 @@ impl StripeClient {
     /// and cancelling. Theirs, so none of it is ours to build or get wrong.
     pub async fn create_billing_portal(&self, customer: &str, return_url: &str) -> anyhow::Result<String> {
         let key = self.secret_key.as_deref().ok_or_else(|| anyhow::anyhow!("Stripe is not configured"))?;
-        let session: StripeSession =
-            self.post(key, BILLING_PORTAL_URL, &[("customer", customer), ("return_url", return_url)]).await?;
+        let mut form = vec![("customer", customer), ("return_url", return_url)];
+        if let Some(c) = self.portal_configuration.as_deref() {
+            form.push(("configuration", c));
+        }
+        let session: StripeSession = self.post(key, &self.url(BILLING_PORTAL_URL), &form).await?;
         session.url.ok_or_else(|| anyhow::anyhow!("Stripe returned a billing page with no address"))
     }
 
@@ -260,7 +303,7 @@ impl StripeClient {
 
         let response = self
             .http
-            .post(PAYMENT_INTENTS_URL)
+            .post(self.url(PAYMENT_INTENTS_URL))
             .bearer_auth(key)
             .header("Idempotency-Key", idempotency_key(payment_id, Purpose::Intent))
             .timeout(std::time::Duration::from_secs(STRIPE_TIMEOUT_SECS))
@@ -355,7 +398,7 @@ impl StripeClient {
 
         let response = self
             .http
-            .post(CHECKOUT_SESSIONS_URL)
+            .post(self.url(CHECKOUT_SESSIONS_URL))
             .bearer_auth(key)
             .header("Idempotency-Key", idempotency_key(payment_id, Purpose::Checkout))
             .timeout(std::time::Duration::from_secs(STRIPE_TIMEOUT_SECS))

@@ -9,7 +9,7 @@
 //! is nothing here that could show another brand's users even by mistake.
 
 use axum::extract::{Path, Query, State};
-use axum::routing::get;
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use fishers_db::repos::admin as admin_repo;
 use fishers_domain::{AdminOverview, AdminUserDetail, AdminUserPage};
@@ -25,6 +25,11 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin/overview", get(overview))
         .route("/admin/plans", get(plans))
+        .route("/admin/billing", get(billing).put(save_billing))
+        .route("/admin/billing/codes", get(promo_codes).post(add_promo_code))
+        .route("/admin/billing/codes/{id}", delete(end_promo_code))
+        .route("/admin/plan-transfers/{id}/received", post(transfer_received))
+        .route("/admin/plan-transfers/{id}/not-received", post(transfer_not_received))
         .route("/admin/users", get(users))
         .route("/admin/users/{id}", get(user))
 }
@@ -46,7 +51,7 @@ async fn plans(
     require_platform_admin(&state, auth.user_id).await?;
     use fishers_db::repos::plans as plans_repo;
     Ok(Json(serde_json::json!({
-        "for_sale": state.stripe.sells_club_plan(),
+        "for_sale": state.billing.snapshot().on_sale(),
         "clubs": plans_repo::stats(&state.pool).await?,
         "monthly_revenue": plans_repo::monthly_revenue(&state.pool).await?,
     })))
@@ -99,4 +104,179 @@ async fn user(
         .await?
         .map(Json)
         .ok_or_else(|| ApiError::not_found("no such person"))
+}
+
+/// How the Club plan is paid for, as the admin page shows it. Never the key:
+/// only its first and last few characters.
+async fn billing(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Json<serde_json::Value>> {
+    require_platform_admin(&state, auth.user_id).await?;
+    Ok(Json(billing_view(&state).await?))
+}
+
+async fn billing_view(state: &AppState) -> ApiResult<serde_json::Value> {
+    use fishers_db::repos::plans as plans_repo;
+    let b = state.billing.snapshot();
+    let s = &b.settings;
+    let connected = s.key_hint.is_some();
+    Ok(serde_json::json!({
+        "currency": if s.currency.is_empty() { "gbp" } else { s.currency.as_str() },
+        "month_amount": s.price_month_amount,
+        "year_amount": s.price_year_amount,
+        "stripe": connected.then(|| serde_json::json!({
+            "key_hint": s.key_hint,
+            "account_name": s.account_name,
+            "livemode": s.livemode,
+            "charges_enabled": s.charges_enabled,
+            // Whether the saved key still opens: it won't after JWT_SECRET
+            // rotates with no PAYOUT_DETAILS_KEY, and then it's asked for again.
+            "key_usable": b.key_opens,
+            "prices": s.price_month_id.is_some() || s.price_year_id.is_some(),
+            "billing_page": s.portal_configuration_id.is_some(),
+            "webhook": s.webhook_endpoint_id.is_some(),
+        })),
+        // Set up in the server's own settings rather than here.
+        "vault": !connected && state.stripe.sells_club_plan(),
+        "problem": s.problem,
+        "bank": s.bank_account_name.as_ref().map(|name| serde_json::json!({
+            "account_name": name,
+            "sort_code": s.bank_sort_code,
+            "account_number": s.bank_account_number,
+        })),
+        "cards": b.stripe.sells_club_plan(),
+        "transfer": b.transfer().is_some(),
+        "for_sale": b.on_sale(),
+        "transfers": plans_repo::pending_transfers(&state.pool).await?,
+    }))
+}
+
+async fn save_billing(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<crate::services::billing::SaveBilling>,
+) -> ApiResult<Json<serde_json::Value>> {
+    use crate::services::billing::{save, SaveError};
+    require_platform_admin(&state, auth.user_id).await?;
+    let web = super::scoreboard_share::public_web_base();
+    match save(&state, body, &state.email.brand.name, &web).await {
+        Ok(_) => Ok(Json(billing_view(&state).await?)),
+        Err(SaveError::Refused(why)) => Err(ApiError::bad_request(why)),
+        Err(SaveError::Db(e)) => Err(e.into()),
+    }
+}
+
+/// The Club plan's Stripe set-up, for the promotion-code calls.
+fn stripe_key(state: &AppState) -> ApiResult<(fishers_payments::StripeClient, String)> {
+    let stripe = state.billing.snapshot().stripe.clone();
+    let key = stripe
+        .secret_key
+        .clone()
+        .ok_or_else(|| ApiError::not_found("Connect Stripe first."))?;
+    Ok((stripe, key))
+}
+
+fn stripe_said(error: anyhow::Error) -> ApiError {
+    ApiError::bad_request(format!("Stripe said: {error}"))
+}
+
+async fn promo_codes(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Json<Vec<fishers_payments::PromoCode>>> {
+    require_platform_admin(&state, auth.user_id).await?;
+    let (stripe, key) = stripe_key(&state)?;
+    Ok(Json(stripe.setup(&key).promotion_codes().await.map_err(stripe_said)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct NewPromoCode {
+    code: String,
+    percent_off: u32,
+    /// `once`, `months` or `forever`.
+    duration: String,
+    months: Option<u32>,
+}
+
+async fn add_promo_code(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<NewPromoCode>,
+) -> ApiResult<Json<serde_json::Value>> {
+    use fishers_payments::PromoLength;
+    require_platform_admin(&state, auth.user_id).await?;
+    let code = body.code.trim().to_uppercase();
+    if !(3..=20).contains(&code.len()) || !code.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(ApiError::bad_request("A code is 3 to 20 letters and numbers, like FOUNDING50."));
+    }
+    if !(1..=100).contains(&body.percent_off) {
+        return Err(ApiError::bad_request("The discount is between 1% and 100%."));
+    }
+    let length = match (body.duration.as_str(), body.months) {
+        ("once", _) => PromoLength::Once,
+        ("forever", _) => PromoLength::Forever,
+        ("months", Some(m)) if (1..=36).contains(&m) => PromoLength::Months(m),
+        _ => return Err(ApiError::bad_request("Choose how long the discount lasts: 1 to 36 months.")),
+    };
+    let (stripe, key) = stripe_key(&state)?;
+    stripe.setup(&key).create_promotion_code(&code, body.percent_off, length).await.map_err(stripe_said)?;
+    Ok(Json(serde_json::json!({ "code": code })))
+}
+
+async fn end_promo_code(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    require_platform_admin(&state, auth.user_id).await?;
+    if !id.starts_with("promo_") || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(ApiError::bad_request("not a promotion code"));
+    }
+    let (stripe, key) = stripe_key(&state)?;
+    stripe.setup(&key).deactivate_promotion_code(&id).await.map_err(stripe_said)?;
+    Ok(Json(serde_json::json!({ "ended": id })))
+}
+
+async fn transfer_received(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<serde_json::Value>> {
+    decide(state, auth, id, true).await
+}
+
+async fn transfer_not_received(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<serde_json::Value>> {
+    decide(state, auth, id, false).await
+}
+
+/// Confirm a year's bank transfer arrived, or say it didn't, and tell whoever
+/// sent it either way.
+async fn decide(state: AppState, auth: AuthUser, id: Uuid, received: bool) -> ApiResult<Json<serde_json::Value>> {
+    use fishers_db::repos::plans as plans_repo;
+    require_platform_admin(&state, auth.user_id).await?;
+    let done = plans_repo::decide_transfer(&state.pool, id, auth.user_id, received)
+        .await?
+        .ok_or_else(|| ApiError::conflict("That transfer has already been dealt with."))?;
+    if let Some(user) = done.claimed_by {
+        let (title, body) = match done.covers_until {
+            Some(until) => (
+                "Club plan paid".to_string(),
+                format!(
+                    "Thanks — {}'s bank transfer arrived. The Club plan now runs until {}.",
+                    done.club_name,
+                    until.format("%-d %B %Y")
+                ),
+            ),
+            None => (
+                "Club plan payment not found".to_string(),
+                format!(
+                    "We couldn't find {}'s bank transfer for the Club plan. Check it went with the reference \
+                     shown on the club page, then tell us again.",
+                    done.club_name
+                ),
+            ),
+        };
+        let payload = serde_json::json!({ "url": format!("/clubs/{}#plan", done.club_id), "club_id": done.club_id });
+        state.notify_text(user, "plan_transfer", &title, &body, payload).await;
+    }
+    Ok(Json(serde_json::json!({ "received": received, "covers_until": done.covers_until })))
 }

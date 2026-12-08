@@ -4,6 +4,7 @@
 
 pub mod agent_apply;
 pub mod autopick;
+pub mod billing;
 pub mod club_briefing;
 pub mod motm;
 pub mod platform_bus;

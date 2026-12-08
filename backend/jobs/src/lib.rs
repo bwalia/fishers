@@ -18,14 +18,21 @@ use tracing::{info, warn};
 /// another advisory lock on the same database. Nothing else here takes one.
 const TICK_LOCK: i64 = 0x_6669_7368_6572_7301;
 
-/// `plan_on_sale`: whether this ring sells the Club plan. Where it doesn't,
-/// nobody is told a free period is ending, because nothing ends.
-pub fn spawn_scheduler(pool: PgPool, push: PushService, email: EmailService, plan_on_sale: bool) {
+/// `plan_on_sale`: whether this ring sells the Club plan, read each tick — the
+/// admin page can put it on sale. Where it isn't, nobody is told a free period
+/// is ending, because nothing ends.
+pub fn spawn_scheduler(
+    pool: PgPool,
+    push: PushService,
+    email: EmailService,
+    plan_on_sale: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
         loop {
             interval.tick().await;
-            if let Err(e) = run_locked_tick(&pool, &push, &email, plan_on_sale).await {
+            let on_sale = plan_on_sale.load(std::sync::atomic::Ordering::Relaxed);
+            if let Err(e) = run_locked_tick(&pool, &push, &email, on_sale).await {
                 warn!(error = %e, "job tick failed");
             }
         }
@@ -151,15 +158,34 @@ async fn warn_plan_ending(pool: &PgPool, push: &PushService, email: &EmailServic
 
     let now = Utc::now();
     for club in plans::reminder_candidates(pool).await? {
-        let left = fishers_domain::days_left(now, club.free_until);
-        let free_days = (club.free_until - club.created_at).num_days();
+        let left = fishers_domain::days_left(now, club.until);
+        // A paid year always gets the 30-day warning; only a short trial skips it.
+        let free_days = if club.paid { 365 } else { (club.until - club.created_at).num_days() };
         let Some(days) = fishers_domain::reminder_due(left, free_days, club.sent) else {
             continue;
         };
         // UTC's date is the UK's for the founding date (just before midnight
         // in summer time) and at most an hour out for a new club's trial.
-        let date = club.free_until.format("%-d %B %Y");
-        let (title, body) = if days == 0 {
+        let date = club.until.format("%-d %B %Y");
+        let (title, body) = if club.paid && days == 0 {
+            (
+                "Your Club plan year has ended".to_string(),
+                format!(
+                    "{}'s year of the Club plan has ended. Your cricket carries on as before and the books \
+                     are still there to read. To carry on, pay for another year or subscribe from the club page.",
+                    club.club_name
+                ),
+            )
+        } else if club.paid {
+            (
+                format!("Club plan: {left} day{} left", if left == 1 { "" } else { "s" }),
+                format!(
+                    "{}'s year of the Club plan ends on {date}. Pay for another year or subscribe from the \
+                     club page to keep statement import, the assistant and new entries in the books.",
+                    club.club_name
+                ),
+            )
+        } else if days == 0 {
             (
                 "Your free Club plan has ended".to_string(),
                 format!(
