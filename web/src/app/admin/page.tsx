@@ -175,6 +175,26 @@ export default function AdminPage() {
 
       <section className="panel">
         <h2>
+          <Icon name="shield" size={18} /> {t("aa.clubs_title")}
+        </h2>
+        <p className="muted">{t("aa.clubs_intro")}</p>
+        <Link className="btn primary" href="/admin/clubs">
+          {t("aa.open_clubs")}
+        </Link>
+      </section>
+
+      <section className="panel">
+        <h2>
+          <Icon name="calendar" size={18} /> {t("aa.fixtures_title")}
+        </h2>
+        <p className="muted">{t("aa.fixtures_intro")}</p>
+        <Link className="btn primary" href="/admin/fixtures">
+          {t("aa.open_fixtures")}
+        </Link>
+      </section>
+
+      <section className="panel">
+        <h2>
           <Icon name="clock" size={18} /> {t("rest.what_just_happened")}
         </h2>
         {recent.length === 0 ? (

@@ -33,7 +33,7 @@ impl MoneyRole {
 
 /// `None` when there is no such club.
 pub async fn money_role(pool: &PgPool, club_id: Uuid, user_id: Uuid) -> Result<Option<MoneyRole>, sqlx::Error> {
-    sqlx::query_as::<_, MoneyRole>(
+    let mut role = sqlx::query_as::<_, MoneyRole>(
         r#"
         SELECT c.owner_id = $2 AS is_owner,
                COALESCE(m.status = 'active' AND m.is_treasurer, false) AS is_treasurer,
@@ -47,7 +47,15 @@ pub async fn money_role(pool: &PgPool, club_id: Uuid, user_id: Uuid) -> Result<O
     .bind(club_id)
     .bind(user_id)
     .fetch_optional(pool)
-    .await
+    .await?;
+    // A platform admin looks after every club's money, as its secretary would.
+    if let Some(r) = role.as_mut() {
+        if crate::repos::clubs::is_platform_admin(pool, user_id).await? {
+            r.is_secretary = true;
+            r.is_member = true;
+        }
+    }
+    Ok(role)
 }
 
 /// Everyone who looks after the club's money: `(user_id, is_treasurer)`.
