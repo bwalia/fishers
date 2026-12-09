@@ -602,13 +602,63 @@ pub async fn list_venues(pool: &PgPool, club_id: Uuid) -> Result<Vec<Venue>, sql
     .await
 }
 
+/// The addresses on `PLATFORM_ADMIN_EMAILS`, lower-cased, set once at startup.
+///
+/// Held here rather than on the API's state because the club role lookups
+/// below are where every permission check in the app ends up, and they only
+/// have a pool. Unset (tests, jobs) means nobody is a platform admin.
+static PLATFORM_ADMINS: std::sync::OnceLock<std::collections::HashSet<String>> =
+    std::sync::OnceLock::new();
+
+pub fn set_platform_admins(emails: std::collections::HashSet<String>) {
+    let _ = PLATFORM_ADMINS.set(emails);
+}
+
+/// Whether somebody runs the whole service: their address is on
+/// `PLATFORM_ADMIN_EMAILS` **and** confirmed. Without the confirmation check,
+/// anybody could sign up with the operator's address and be an admin until
+/// they were asked to confirm it.
+pub async fn is_platform_admin(pool: &PgPool, user_id: Uuid) -> Result<bool, sqlx::Error> {
+    let Some(admins) = PLATFORM_ADMINS.get().filter(|a| !a.is_empty()) else {
+        return Ok(false);
+    };
+    let row: Option<(Option<String>, bool)> = sqlx::query_as(
+        "SELECT email, email_verified_at IS NOT NULL FROM users WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.is_some_and(|(email, verified)| admits(admins, email.as_deref(), verified)))
+}
+
+/// The rule itself, with no database in the way, so it can be tested.
+pub fn admits(
+    admins: &std::collections::HashSet<String>,
+    email: Option<&str>,
+    verified: bool,
+) -> bool {
+    let Some(email) = email else { return false };
+    verified && admins.contains(&email.to_ascii_lowercase())
+}
+
+/// A platform admin acts as the secretary of every club that exists, so every
+/// permission in the app is open to them without being a member anywhere.
+async fn runs_this_club(pool: &PgPool, club_id: Uuid, user_id: Uuid) -> Result<bool, sqlx::Error> {
+    Ok(is_platform_admin(pool, user_id).await?
+        && sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM clubs WHERE id = $1)")
+            .bind(club_id)
+            .fetch_one(pool)
+            .await?)
+}
+
 /// Active club role for RBAC (`club_admin` = secretary, `team_captain`, …).
+/// A platform admin is `super_admin` in every club.
 pub async fn club_role(
     pool: &PgPool,
     club_id: Uuid,
     user_id: Uuid,
 ) -> Result<Option<UserRole>, sqlx::Error> {
-    sqlx::query_scalar::<_, UserRole>(
+    let role = sqlx::query_scalar::<_, UserRole>(
         r#"
         SELECT role FROM club_members
         WHERE club_id = $1 AND user_id = $2 AND status = 'active'
@@ -617,7 +667,11 @@ pub async fn club_role(
     .bind(club_id)
     .bind(user_id)
     .fetch_optional(pool)
-    .await
+    .await?;
+    if role != Some(UserRole::SuperAdmin) && runs_this_club(pool, club_id, user_id).await? {
+        return Ok(Some(UserRole::SuperAdmin));
+    }
+    Ok(role)
 }
 
 pub async fn is_club_member(
@@ -637,7 +691,7 @@ pub async fn is_club_member(
     .bind(user_id)
     .fetch_one(pool)
     .await?;
-    Ok(row.0)
+    Ok(row.0 || runs_this_club(pool, club_id, user_id).await?)
 }
 
 pub async fn team_role(
@@ -1122,4 +1176,49 @@ pub async fn officers(pool: &PgPool, club_id: Uuid) -> Result<Vec<Uuid>, sqlx::E
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().map(|(id,)| id).collect())
+}
+#[cfg(test)]
+mod platform_admin_tests {
+    use super::admits;
+    use std::collections::HashSet;
+
+    fn list(entries: &[&str]) -> HashSet<String> {
+        entries.iter().map(|e| e.to_string()).collect()
+    }
+
+    #[test]
+    fn nobody_is_an_admin_when_the_list_is_empty() {
+        assert!(!admits(&list(&[]), Some("someone@example.com"), true));
+    }
+
+    #[test]
+    fn an_address_on_the_list_and_confirmed_is_admitted() {
+        assert!(admits(&list(&["someone@example.com"]), Some("someone@example.com"), true));
+    }
+
+    /// The one that matters. Without it the list is a set of usernames to
+    /// impersonate: register with the operator's address, be an admin until
+    /// somebody notices.
+    #[test]
+    fn an_unconfirmed_address_is_refused_even_when_it_is_on_the_list() {
+        assert!(!admits(&list(&["someone@example.com"]), Some("someone@example.com"), false));
+    }
+
+    #[test]
+    fn an_address_not_on_the_list_is_refused() {
+        assert!(!admits(&list(&["someone@example.com"]), Some("else@example.com"), true));
+    }
+
+    /// Addresses are not case-sensitive, and the list is lower-cased when it
+    /// is read. Somebody who signed up with a capital would otherwise be
+    /// locked out of their own panel by their own shift key.
+    #[test]
+    fn case_does_not_decide_it() {
+        assert!(admits(&list(&["someone@example.com"]), Some("SomeOne@Example.COM"), true));
+    }
+
+    #[test]
+    fn an_account_with_no_email_is_refused() {
+        assert!(!admits(&list(&["someone@example.com"]), None, true));
+    }
 }

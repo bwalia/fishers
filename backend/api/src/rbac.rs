@@ -188,46 +188,11 @@ pub async fn require_plan(state: &AppState, club_id: Uuid, feature: PlanFeature)
     Err(ApiError::payment_required(feature.refusal()))
 }
 
-/// Whether somebody may look at the whole system rather than their own clubs.
-///
-/// Two conditions, and the second is the one that matters: the address has to
-/// be on `PLATFORM_ADMIN_EMAILS` **and** verified. Without the verification
-/// check, anybody could sign up with the operator's address and be an admin
-/// until they were asked to confirm it — the allowlist would be a list of
-/// usernames to impersonate rather than a grant.
+/// Whether somebody may look at the whole system rather than their own clubs:
+/// on `PLATFORM_ADMIN_EMAILS` and confirmed. The same rule makes them the
+/// secretary of every club (see `clubs_repo::club_role`).
 pub async fn is_platform_admin(state: &AppState, user_id: Uuid) -> Result<bool, sqlx::Error> {
-    if state.platform_admins.is_empty() {
-        return Ok(false);
-    }
-    let row: Option<(Option<String>, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(
-        "SELECT email, email_verified_at FROM users WHERE id = $1 AND deleted_at IS NULL",
-    )
-    .bind(user_id)
-    .fetch_optional(&state.pool)
-    .await?;
-
-    Ok(match row {
-        Some((email, verified)) => admits(
-            &state.platform_admins,
-            email.as_deref(),
-            verified.is_some(),
-        ),
-        None => false,
-    })
-}
-
-/// The decision itself, with no database in the way.
-///
-/// Split out so the rule can be tested: "the address is on the list **and**
-/// confirmed" is a security property, and a property nothing checks is one
-/// somebody simplifies away on a tired afternoon.
-fn admits(
-    admins: &std::collections::HashSet<String>,
-    email: Option<&str>,
-    verified: bool,
-) -> bool {
-    let Some(email) = email else { return false };
-    verified && admins.contains(&email.to_ascii_lowercase())
+    clubs_repo::is_platform_admin(&state.pool, user_id).await
 }
 
 /// The gate on every admin endpoint.
@@ -274,52 +239,6 @@ mod fixture_editor_tests {
     fn nobody_outside_the_club_can_even_if_they_set_it_up() {
         assert!(!may_edit_fixture(None, true));
         assert!(!may_edit_fixture(None, false));
-    }
-}
-
-#[cfg(test)]
-mod platform_admin_tests {
-    use super::admits;
-    use std::collections::HashSet;
-
-    fn list(entries: &[&str]) -> HashSet<String> {
-        entries.iter().map(|e| e.to_string()).collect()
-    }
-
-    #[test]
-    fn nobody_is_an_admin_when_the_list_is_empty() {
-        assert!(!admits(&list(&[]), Some("someone@example.com"), true));
-    }
-
-    #[test]
-    fn an_address_on_the_list_and_confirmed_is_admitted() {
-        assert!(admits(&list(&["someone@example.com"]), Some("someone@example.com"), true));
-    }
-
-    /// The one that matters. Without it the list is a set of usernames to
-    /// impersonate: register with the operator's address, be an admin until
-    /// somebody notices.
-    #[test]
-    fn an_unconfirmed_address_is_refused_even_when_it_is_on_the_list() {
-        assert!(!admits(&list(&["someone@example.com"]), Some("someone@example.com"), false));
-    }
-
-    #[test]
-    fn an_address_not_on_the_list_is_refused() {
-        assert!(!admits(&list(&["someone@example.com"]), Some("else@example.com"), true));
-    }
-
-    /// Addresses are not case-sensitive, and the list is lower-cased when it
-    /// is read. Somebody who signed up with a capital would otherwise be
-    /// locked out of their own panel by their own shift key.
-    #[test]
-    fn case_does_not_decide_it() {
-        assert!(admits(&list(&["someone@example.com"]), Some("SomeOne@Example.COM"), true));
-    }
-
-    #[test]
-    fn an_account_with_no_email_is_refused() {
-        assert!(!admits(&list(&["someone@example.com"]), None, true));
     }
 }
 

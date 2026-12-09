@@ -225,3 +225,37 @@ export function money(amountCents: number, currency: string): string {
     return `${(amountCents / 100).toFixed(2)} ${currency.toUpperCase()}`;
   }
 }
+
+/// Every club, for an admin to open and run as its secretary would.
+export type AdminClubRow = {
+  id: string;
+  name: string;
+  sport_types: string[];
+  owner_name: string | null;
+  members: number;
+  teams: number;
+  upcoming_fixtures: number;
+  created_at: string;
+};
+
+export const adminClubs = (q?: string) =>
+  api<AdminClubRow[]>("GET", `/admin/clubs${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+
+export type FixtureWhen = "live" | "upcoming" | "recent";
+
+/// Fixtures across every club, with the scorecard when there is one.
+export type AdminFixtureRow = {
+  id: string;
+  title: string;
+  club_id: string;
+  club_name: string;
+  team_name: string | null;
+  start_at: string;
+  end_at: string;
+  status: string;
+  match_id: string | null;
+  match_status: string | null;
+};
+
+export const adminFixtures = (when: FixtureWhen) =>
+  api<AdminFixtureRow[]>("GET", `/admin/fixtures?when=${when}`);

@@ -32,6 +32,8 @@ pub fn router() -> Router<AppState> {
         .route("/admin/plan-transfers/{id}/not-received", post(transfer_not_received))
         .route("/admin/users", get(users))
         .route("/admin/users/{id}", get(user))
+        .route("/admin/clubs", get(clubs))
+        .route("/admin/fixtures", get(fixtures))
 }
 
 async fn overview(
@@ -91,6 +93,40 @@ async fn users(
         )
         .await?,
     ))
+}
+
+#[derive(Debug, Deserialize)]
+struct ClubSearch {
+    q: Option<String>,
+}
+
+/// Every club, for an admin to open and run as its secretary would.
+async fn clubs(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(search): Query<ClubSearch>,
+) -> ApiResult<Json<Vec<admin_repo::AdminClubRow>>> {
+    require_platform_admin(&state, auth.user_id).await?;
+    let q = search.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    Ok(Json(admin_repo::clubs_list(&state.pool, q).await?))
+}
+
+#[derive(Debug, Deserialize)]
+struct FixtureWhen {
+    /// `live`, `upcoming` (the default) or `recent`.
+    when: Option<String>,
+}
+
+/// Fixtures across every club: what is being played now, what is coming up,
+/// what has just been played.
+async fn fixtures(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(w): Query<FixtureWhen>,
+) -> ApiResult<Json<Vec<admin_repo::AdminFixtureRow>>> {
+    require_platform_admin(&state, auth.user_id).await?;
+    let when = w.when.as_deref().unwrap_or("upcoming");
+    Ok(Json(admin_repo::fixtures_list(&state.pool, when).await?))
 }
 
 /// Everything held about one person, in one response.

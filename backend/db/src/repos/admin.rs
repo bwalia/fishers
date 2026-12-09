@@ -396,3 +396,88 @@ pub async fn user_detail(
         push_devices,
     }))
 }
+
+// MARK: every club and every fixture, for a platform admin to go into
+
+/// One club in the admin list. The admin opens it from here and runs it as
+/// its secretary would; nothing here needs them to be a member.
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct AdminClubRow {
+    pub id: uuid::Uuid,
+    pub name: String,
+    pub sport_types: Vec<String>,
+    pub owner_name: Option<String>,
+    pub members: i64,
+    pub teams: i64,
+    pub upcoming_fixtures: i64,
+    pub created_at: chrono::DateTime<Utc>,
+}
+
+/// Every club, newest first, optionally narrowed by name.
+// ponytail: capped at 500 with no paging; page it when a brand gets near that.
+pub async fn clubs_list(pool: &PgPool, q: Option<&str>) -> Result<Vec<AdminClubRow>, sqlx::Error> {
+    sqlx::query_as::<_, AdminClubRow>(
+        r#"
+        SELECT c.id, c.name, c.sport_types, u.name AS owner_name,
+               (SELECT COUNT(*) FROM club_members m WHERE m.club_id = c.id AND m.status = 'active') AS members,
+               (SELECT COUNT(*) FROM teams t WHERE t.club_id = c.id) AS teams,
+               (SELECT COUNT(*) FROM events e WHERE e.club_id = c.id AND e.start_at > NOW()
+                  AND e.status::text NOT IN ('cancelled', 'draft')) AS upcoming_fixtures,
+               c.created_at
+        FROM clubs c
+        LEFT JOIN users u ON u.id = c.owner_id
+        WHERE $1::text IS NULL OR c.name ILIKE '%' || $1 || '%'
+        ORDER BY c.created_at DESC
+        LIMIT 500
+        "#,
+    )
+    .bind(q)
+    .fetch_all(pool)
+    .await
+}
+
+/// One fixture in the admin list, with its scorecard when it has one.
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct AdminFixtureRow {
+    pub id: uuid::Uuid,
+    pub title: String,
+    pub club_id: uuid::Uuid,
+    pub club_name: String,
+    pub team_name: Option<String>,
+    pub start_at: chrono::DateTime<Utc>,
+    pub end_at: chrono::DateTime<Utc>,
+    pub status: String,
+    pub match_id: Option<uuid::Uuid>,
+    pub match_status: Option<String>,
+}
+
+/// Fixtures across every club. `live`: a match being scored, or a fixture
+/// under way now. `upcoming`: soonest first. `recent`: the last ones played,
+/// latest first.
+pub async fn fixtures_list(pool: &PgPool, when: &str) -> Result<Vec<AdminFixtureRow>, sqlx::Error> {
+    let (filter, order) = match when {
+        "live" => (
+            "(m.status::text IN ('toss', 'selecting_xi', 'ready', 'live', 'innings_break')
+              OR (NOW() BETWEEN e.start_at AND e.end_at AND e.status::text = 'scheduled'))",
+            "e.start_at ASC",
+        ),
+        "recent" => ("e.start_at <= NOW()", "e.start_at DESC"),
+        _ => ("e.start_at > NOW()", "e.start_at ASC"),
+    };
+    sqlx::query_as::<_, AdminFixtureRow>(&format!(
+        r#"
+        SELECT e.id, e.title, e.club_id, c.name AS club_name, t.name AS team_name,
+               e.start_at, e.end_at, e.status::text AS status,
+               m.id AS match_id, m.status::text AS match_status
+        FROM events e
+        JOIN clubs c ON c.id = e.club_id
+        LEFT JOIN teams t ON t.id = e.team_id
+        LEFT JOIN cricket_matches m ON m.event_id = e.id
+        WHERE e.status::text <> 'draft' AND {filter}
+        ORDER BY {order}
+        LIMIT 200
+        "#
+    ))
+    .fetch_all(pool)
+    .await
+}

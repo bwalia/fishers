@@ -29,7 +29,7 @@ pub async fn accounts_access(
     club_id: Uuid,
     user_id: Uuid,
 ) -> Result<Option<(bool, bool)>, sqlx::Error> {
-    sqlx::query_as::<_, (bool, bool)>(
+    let access = sqlx::query_as::<_, (bool, bool)>(
         r#"
         SELECT c.owner_id = $2 AS is_owner,
                COALESCE(m.is_treasurer AND m.status = 'active', false) AS is_treasurer
@@ -41,7 +41,12 @@ pub async fn accounts_access(
     .bind(club_id)
     .bind(user_id)
     .fetch_optional(pool)
-    .await
+    .await?;
+    // A platform admin can open every club's books, as its treasurer would.
+    if access.is_some() && crate::repos::clubs::is_platform_admin(pool, user_id).await? {
+        return Ok(access.map(|(owner, _)| (owner, true)));
+    }
+    Ok(access)
 }
 
 /// Make somebody the club's treasurer, or stop them being it. Only an active

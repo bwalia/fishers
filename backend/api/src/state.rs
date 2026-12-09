@@ -56,16 +56,6 @@ pub struct AppState {
     /// Gates what is offered, never what is read: a club already playing
     /// football keeps everything it has.
     pub sports: crate::services::sports::Sports,
-    /// PLATFORM_ADMIN_EMAILS: who may see the whole system rather than their
-    /// own clubs. Lower-cased at startup; matched against a **verified** email.
-    ///
-    /// An environment list rather than a column, on purpose. There is no
-    /// "make this person an admin" endpoint to get wrong, and somebody who
-    /// reaches the database cannot promote themselves by writing a row — the
-    /// list lives in the vault beside the signing keys. The cost is that
-    /// granting it is a deploy, which for a panel that shows every user's
-    /// email is the right way round.
-    pub platform_admins: std::collections::HashSet<String>,
     /// CRICKET_FEED_KEY: whether scores from the wider game are being read at
     /// all. Off in int and test on purpose — the feed's free allowance is a
     /// hundred requests a day for a whole deployment, and a ring nobody is
@@ -96,6 +86,23 @@ impl AppState {
         let payout_crypto = crate::services::payout_crypto::PayoutCrypto::from_env(&jwt_secret);
         let pay_links = crate::services::pay_links::PayLinkKeys::new(&jwt_secret);
         let stripe = StripeClient::from_env();
+        // PLATFORM_ADMIN_EMAILS: who runs the whole service. They see the
+        // system view and act as the secretary of every club. Lower-cased here
+        // and matched against a **verified** email.
+        //
+        // An environment list rather than a column, on purpose. There is no
+        // "make this person an admin" endpoint to get wrong, and somebody who
+        // reaches the database cannot promote themselves by writing a row: the
+        // list lives in the vault beside the signing keys. Granting it is a
+        // deploy, which for this much reach is the right way round.
+        fishers_db::repos::clubs::set_platform_admins(
+            std::env::var("PLATFORM_ADMIN_EMAILS")
+                .unwrap_or_default()
+                .split(',')
+                .map(|email| email.trim().to_ascii_lowercase())
+                .filter(|email| !email.is_empty())
+                .collect(),
+        );
         Self {
             pool,
             jwt_secret,
@@ -122,12 +129,6 @@ impl AppState {
             google: std::sync::Arc::new(crate::services::google::GoogleSignIn::from_env()),
             apple: std::sync::Arc::new(crate::services::apple::AppleSignIn::from_env()),
             sports: crate::services::sports::Sports::from_env(),
-            platform_admins: std::env::var("PLATFORM_ADMIN_EMAILS")
-                .unwrap_or_default()
-                .split(',')
-                .map(|email| email.trim().to_ascii_lowercase())
-                .filter(|email| !email.is_empty())
-                .collect(),
             world_scores: std::env::var("CRICKET_FEED_KEY")
                 .is_ok_and(|key| !key.trim().is_empty()),
             feed: fishers_jobs::world_cricket::Feed::from_env(),

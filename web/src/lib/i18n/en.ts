@@ -6108,6 +6108,28 @@ export const en = {
   "fe.deleted": "Fixture deleted. Everybody who was asked has been told.",
   "fe.could_not_delete": "Couldn't delete the fixture.",
 
+  // MARK: Admin: every club and every fixture
+  "aa.clubs_title": "Every club",
+  "aa.clubs_intro": "Open any club to run it as its secretary would: members, teams, fixtures, fees, payments and its books.",
+  "aa.open_clubs": "Open every club",
+  "aa.fixtures_title": "Every fixture",
+  "aa.fixtures_intro": "What is being played now, what is coming up and what has just been played, in every club. Open one to edit or delete it, pick the side, or score it.",
+  "aa.open_fixtures": "Open every fixture",
+  "aa.search_clubs": "Club name, or blank for every club",
+  "aa.owner": "Started by",
+  "aa.members": "Members",
+  "aa.coming_up": "Coming up",
+  "aa.created": "Since",
+  "aa.no_clubs": "No club matches that.",
+  "aa.live": "Live now",
+  "aa.recent": "Just played",
+  "aa.when": "When",
+  "aa.fixture": "Fixture",
+  "aa.club": "Club",
+  "aa.scorecard": "Scorecard",
+  "aa.no_fixtures": "Nothing here right now.",
+  "aa.could_not_load": "Couldn't load that. Try again in a moment.",
+
 } as const;
 
 /// Every key the product can say. Derived, never written by hand.
