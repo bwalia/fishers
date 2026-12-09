@@ -97,3 +97,30 @@
     test: { target_env: test, health_url: "https://test.fishers.cloud/health" }
     acc:  { target_env: acc,  health_url: "https://acc.fishers.cloud/health" }
     prod: { target_env: prod, health_url: "https://www.fishers.cloud/health" }
+
+# Gully Cricket, copied from the live ConfigMap on 2026-12-09; it was only ever there.
+#
+# prod checks the public URL, not cluster DNS: Gully prod is pinned to the edge
+# node vps005, which Ring Promoter (on a home node) cannot reach pod-to-pod. The
+# cluster-DNS check timed out on every promote, RP read that as a failed
+# deploy and auto-rolled back to a build the database had outgrown.
+- name: gullycricket
+  display_name: "GullyCricket"
+  location: { lat: 51.5074, lng: -0.1278, city: London, region: GB }
+  deployer: github
+  github:
+    owner: bwalia
+    repo: fishers
+    workflow: deploy-single-environment.yml
+    ref: main
+    deploy_mode: full
+    extra_inputs: { brand: gullycricket }
+    token_env: RP_GITHUB_TOKEN
+    poll_interval: 20s
+    run_lookup_timeout: 90s
+  rings:
+    int:  { target_env: int,  health_url: "http://fishers-api.gullycricket-int.svc.cluster.local:8080/health",  links: [ { label: "GullyCricket int", url: "https://int.gullycricket.app/" }, { label: "API docs", url: "https://int.gullycricket.app/swagger-ui", kind: docs } ] }
+    test: { target_env: test, health_url: "http://fishers-api.gullycricket-test.svc.cluster.local:8080/health", links: [ { label: "GullyCricket test", url: "https://test.gullycricket.app/" } ] }
+    acc:  { target_env: acc,  health_url: "http://fishers-api.gullycricket-acc.svc.cluster.local:8080/health",  links: [ { label: "GullyCricket acc", url: "https://acc.gullycricket.app/" } ] }
+    prod: { target_env: prod, health_url: "https://www.gullycricket.app/health/ready", links: [ { label: "GullyCricket", url: "https://www.gullycricket.app/" } ] }
+
