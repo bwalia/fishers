@@ -6130,6 +6130,22 @@ export const en = {
   "aa.no_fixtures": "Nothing here right now.",
   "aa.could_not_load": "Couldn't load that. Try again in a moment.",
 
+  // MARK: Admin: deleting clubs, fixtures, matches and accounts
+  "aa.delete": "Delete",
+  "aa.delete_club_title": "Delete {name}?",
+  "aa.delete_club_body": "The club goes for good, with all its fixtures, matches, scorecards, teams, members' places, payments and books. People keep their own accounts. Type the club's name to confirm.",
+  "aa.club_name_to_confirm": "The club's name",
+  "aa.delete_forever": "Delete permanently",
+  "aa.club_deleted": "{name} has been deleted.",
+  "aa.could_not_delete": "Couldn't delete that.",
+  "aa.confirm_delete_fixture": "Delete it, with its match, scorecard and bills?",
+  "aa.yes_delete": "Yes, delete",
+  "aa.delete_account": "Delete this account",
+  "aa.delete_account_body": "Their name, email, phone and sign-ins are wiped, and they're signed out everywhere. Matches they played keep their scorecards, with \"Deleted member\" in their place. This can't be undone.",
+  "aa.account_deleted": "Account deleted.",
+  "aa.delete_played_match": "Delete the match and its scorecard",
+  "aa.delete_played_match_body": "As the admin you can delete it outright. The scorecard and every ball go, and it won't count in anybody's averages. This can't be undone.",
+
 } as const;
 
 /// Every key the product can say. Derived, never written by hand.

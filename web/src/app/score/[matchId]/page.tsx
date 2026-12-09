@@ -858,7 +858,12 @@ function CallItOff({
   // Only somebody who can run the fixture sees this at all. `my_sides` is the
   // closest the client has; the server has the final say either way.
   const mayManage = (match.my_sides ?? []).length > 0;
-  if (st.status === "complete" || !mayManage) return null;
+  // A platform admin may also delete a match that has been played, or
+  // finished, scorecard and all. The server checks that for itself.
+  const admin = !!getStoredUser()?.platform_admin;
+  if (!mayManage || (st.status === "complete" && !admin)) return null;
+  const finished = st.status === "complete";
+  const adminDelete = admin && (bowled || finished);
 
   const run = async (what: "abandon" | "delete") => {
     setBusy(true);
@@ -885,15 +890,15 @@ function CallItOff({
   if (!open) {
     return (
       <button className="btn ghost sm call-off" type="button" onClick={() => setOpen(true)}>
-        {bowled ? t("la.abandon_this_match") : t("la.call_this_match_off")}
+        {finished ? t("aa.delete_played_match") : bowled ? t("la.abandon_this_match") : t("la.call_this_match_off")}
       </button>
     );
   }
 
   return (
     <div className="panel danger-panel">
-      <h2>{bowled ? t("la.abandon_this_match") : t("la.call_this_match_off")}</h2>
-      {bowled ? (
+      <h2>{finished ? t("aa.delete_played_match") : bowled ? t("la.abandon_this_match") : t("la.call_this_match_off")}</h2>
+      {finished ? null : bowled ? (
         <>
           <p className="muted">
             {t("sc.it_goes_down_as_no_result_the_scorecar")}
@@ -914,19 +919,28 @@ function CallItOff({
         </p>
       )}
 
+      {adminDelete && <p className="muted">{t("aa.delete_played_match_body")}</p>}
+
       {error && <p className="error">{error}</p>}
 
       <div className="field-row">
-        <button
-          className="btn danger"
-          type="button"
-          disabled={busy}
-          onClick={() => run(bowled ? "abandon" : "delete")}
-        >
-          {busy ? t("la.working") : bowled ? t("la.abandon_no_result") : t("la.delete_the_match")}
-        </button>
+        {!finished && (
+          <button
+            className="btn danger"
+            type="button"
+            disabled={busy}
+            onClick={() => run(bowled ? "abandon" : "delete")}
+          >
+            {busy ? t("la.working") : bowled ? t("la.abandon_no_result") : t("la.delete_the_match")}
+          </button>
+        )}
+        {adminDelete && (
+          <button className="btn danger" type="button" disabled={busy} onClick={() => run("delete")}>
+            {busy ? t("la.working") : t("aa.delete_played_match")}
+          </button>
+        )}
         <button className="btn" type="button" onClick={() => setOpen(false)}>
-          {t("sc.keep_playing")}
+          {finished ? t("fe.cancel") : t("sc.keep_playing")}
         </button>
       </div>
     </div>

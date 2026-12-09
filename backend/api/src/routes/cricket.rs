@@ -1559,7 +1559,10 @@ async fn delete_match(
     require_match_manager(&state, &row, auth.user_id).await?;
 
     let projection = cricket_repo::parse_state(&row);
-    if projection.innings.iter().any(|i| i.legal_balls > 0 || i.runs > 0) {
+    // A platform admin may delete a played match, scorecard and all.
+    if projection.innings.iter().any(|i| i.legal_balls > 0 || i.runs > 0)
+        && !crate::rbac::is_platform_admin(&state, auth.user_id).await?
+    {
         return Err(ApiError::conflict(
             "balls have been bowled — abandon the match instead, so the scorecard survives",
         ));

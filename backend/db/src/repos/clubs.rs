@@ -651,6 +651,44 @@ async fn runs_this_club(pool: &PgPool, club_id: Uuid, user_id: Uuid) -> Result<b
             .await?)
 }
 
+/// Why a club can't be deleted yet, if anything stops it: a Club plan
+/// subscription still live in Stripe would carry on charging a club that no
+/// longer exists.
+pub async fn club_delete_blocker(pool: &PgPool, club_id: Uuid) -> Result<Option<&'static str>, sqlx::Error> {
+    let live: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM club_subscriptions
+                       WHERE club_id = $1 AND status IN ('active', 'trialing', 'past_due'))",
+    )
+    .bind(club_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(live.then_some("subscribed"))
+}
+
+/// Delete a club and everything in it, for a platform admin. Fixtures,
+/// matches, teams, members' places in it, its books and payments all go with
+/// it (the schema cascades them). Two things refuse to follow, so they are
+/// dealt with first: another club's fixtures against this one keep their
+/// match and lose the opponent link, and the club's orders are deleted.
+/// People's own accounts, and their stats from other clubs, are untouched.
+pub async fn delete_club(pool: &PgPool, club_id: Uuid) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("UPDATE events SET opponent_club_id = NULL WHERE opponent_club_id = $1")
+        .bind(club_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM orders WHERE club_id = $1")
+        .bind(club_id)
+        .execute(&mut *tx)
+        .await?;
+    let done = sqlx::query("DELETE FROM clubs WHERE id = $1")
+        .bind(club_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(done.rows_affected() > 0)
+}
+
 /// Active club role for RBAC (`club_admin` = secretary, `team_captain`, …).
 /// A platform admin is `super_admin` in every club.
 pub async fn club_role(

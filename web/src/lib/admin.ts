@@ -259,3 +259,10 @@ export type AdminFixtureRow = {
 
 export const adminFixtures = (when: FixtureWhen) =>
   api<AdminFixtureRow[]>("GET", `/admin/fixtures?when=${when}`);
+
+/// Delete a club and everything in it. The name is typed again on purpose.
+export const deleteClub = (id: string, confirmName: string) =>
+  api<void>("POST", `/admin/clubs/${id}/delete`, { confirm_name: confirmName });
+
+/// Delete somebody's account, as they would themselves.
+export const deleteUser = (id: string) => api<void>("POST", `/admin/users/${id}/delete`);

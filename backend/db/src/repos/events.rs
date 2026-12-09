@@ -433,11 +433,24 @@ pub async fn people_to_tell(
 /// Removes the fixture and what only it needed: who was asked, its chat
 /// thread, an unstarted scorecard, a cost nobody was billed for. Check
 /// [`delete_blocker`] first.
+/// Delete a fixture and everything that hangs off it: invites, its match and
+/// scorecard, tickets, costs. Its bills go first, because they are the one
+/// table that refuses to follow a fixture out. Payments, orders and the books'
+/// entries stay, unlinked: a club's money history is never rewritten here.
+///
+/// Only a platform admin reaches this with bills or a scorecard still
+/// attached; everybody else is stopped by `delete_blocker` first.
 pub async fn delete_event(pool: &PgPool, event_id: Uuid) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM event_bills WHERE event_id = $1")
+        .bind(event_id)
+        .execute(&mut *tx)
+        .await?;
     let done = sqlx::query("DELETE FROM events WHERE id = $1")
         .bind(event_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(done.rows_affected() > 0)
 }
 
