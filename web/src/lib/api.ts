@@ -246,6 +246,13 @@ export type EventRow = {
   /// Anyone signed in may buy, not only members of the hosting club.
   tickets_public?: boolean;
   status: string;
+  venue_id?: string | null;
+  /// What the person looking may do — from `GET /events/{id}` only. Change,
+  /// call off or delete it: whoever set it up, a captain, the secretary.
+  can_edit?: boolean;
+  /// Ask people, pick the side, call it off: captains, vice captains, the
+  /// secretary.
+  can_manage_squad?: boolean;
   /// Free-form JSON. For nets and training: `note`, and `series_index` /
   /// `series_count` when it is one week of a series — read with
   /// `sessionNote` and `seriesWeek` in `lib/sessions.ts`.

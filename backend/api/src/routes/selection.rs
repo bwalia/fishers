@@ -455,7 +455,14 @@ async fn update_status(
     Json(body): Json<FixtureStatusRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let event = load_event(&state, id).await?;
-    require_selector(&state, &event, auth.user_id).await?;
+    // Whoever set the fixture up may call it off too, as they may delete it.
+    if require_selector(&state, &event, auth.user_id).await.is_err()
+        && !crate::rbac::can_edit_fixture(&state, &event, auth.user_id).await?
+    {
+        return Err(ApiError::forbidden(
+            "Only whoever set this fixture up, a captain or the club secretary can call it off",
+        ));
+    }
 
     let status = match body.status.as_str() {
         "scheduled" => EventStatus::Scheduled,

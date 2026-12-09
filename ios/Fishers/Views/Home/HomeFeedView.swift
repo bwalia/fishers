@@ -219,6 +219,10 @@ struct HomeFeedView: View {
                 EventDetailView(eventId: $0.eventId)
             }
             .task { await refreshAll(clubs: session.justStarted) }
+            // A fixture edited or deleted from its own screen.
+            .onReceive(NotificationCenter.default.publisher(for: .fixtureChanged)) { _ in
+                Task { await load() }
+            }
             // At launch the club list arrives on the app's schedule, not
             // Home's: a guide loaded before it asked about no club at all, and
             // told a secretary with four teams to add their first one.

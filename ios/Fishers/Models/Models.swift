@@ -181,6 +181,13 @@ struct Event: Codable, Identifiable, Hashable {
     /// Set on a ticketed event — a dinner, a quiz, presentation night.
     var ticketPriceCents: Int?
     var opponentClubId: UUID?
+    /// Whether the reader may edit or delete it: whoever made it, captains
+    /// and the secretary. Only `GET` and `PATCH /events/{id}` say; anywhere
+    /// else, and a server from before it, nil — which is no.
+    var canEdit: Bool?
+    /// Whether the reader picks the squad, invites, and postpones or calls it
+    /// off: captains, vice captains and the secretary. Nil as `canEdit` is.
+    var canManageSquad: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id, sport, title, capacity, status, metadata
@@ -194,6 +201,8 @@ struct Event: Codable, Identifiable, Hashable {
         case feeCurrency = "fee_currency"
         case ticketPriceCents = "ticket_price_cents"
         case opponentClubId = "opponent_club_id"
+        case canEdit = "can_edit"
+        case canManageSquad = "can_manage_squad"
     }
 }
 

@@ -21,8 +21,11 @@ import com.fishers.app.fixtures.SetSquadBody
 import com.fishers.app.fixtures.SquadProposal
 import com.fishers.app.fixtures.Venue
 import com.fishers.app.motm.MotmPollView
+import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -47,6 +50,18 @@ interface FixturesApi {
 
     @GET("events/{id}")
     suspend fun event(@Path("id") id: String): FishersEvent
+
+    /**
+     * Change the name, the time or the ground. Only the keys sent change; a
+     * `null` `venue_id` takes the ground off. See [com.fishers.app.fixtures.FixtureEdit].
+     * 403 for anybody who is not the creator, a captain or the secretary.
+     */
+    @PATCH("events/{id}")
+    suspend fun updateEvent(@Path("id") id: String, @Body body: JsonObject): FishersEvent
+
+    /** 204. 409, with words to show, once money or a scorecard is on it. */
+    @DELETE("events/{id}")
+    suspend fun deleteEvent(@Path("id") id: String)
 
     /** 403 for somebody in neither club. */
     @POST("events")

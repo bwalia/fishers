@@ -1,5 +1,6 @@
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
+use axum::http::StatusCode;
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use fishers_db::repos::club_payments as payments_repo;
@@ -9,7 +10,7 @@ use fishers_db::repos::events::EventSort;
 use fishers_db::repos::invites as invites_repo;
 use fishers_domain::money::CostMode;
 use fishers_domain::{
-    AttendeeSummary, CreateEventRequest, Event, EventInvite, EventSubtype, Permission,
+    AttendeeSummary, CreateEventRequest, Event, EventInvite, EventStatus, EventSubtype, Permission,
     RsvpRequest, UpdateEventRequest,
 };
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,8 @@ use validator::Validate;
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::rbac::{
-    require_captain_or_secretary, require_club_member, require_event_permission, require_permission,
+    can_edit_fixture, require_captain_or_secretary, require_club_member, require_event_permission,
+    require_fixture_editor, require_permission,
 };
 use crate::state::AppState;
 
@@ -28,7 +30,7 @@ pub fn router() -> Router<AppState> {
         .route("/events", get(list_events).post(create_event))
         .route("/events/mine", get(my_fixtures))
         .route("/events/mine/clubs", get(my_fixture_clubs))
-        .route("/events/{id}", get(get_event).patch(update_event))
+        .route("/events/{id}", get(get_event).patch(update_event).delete(delete_event))
         .route("/events/{id}/rsvp", post(rsvp))
         .route("/events/{id}/attendees", get(attendees))
         .route("/events/{id}/invite", post(invite_user))
@@ -308,26 +310,79 @@ async fn my_fixtures(
     ))
 }
 
+/// A fixture, and whether the person looking may change it — so an app shows
+/// Edit and Delete to the people the server will let use them, and nobody
+/// else.
+#[derive(Debug, Serialize)]
+pub struct FixtureView {
+    #[serde(flatten)]
+    pub event: Event,
+    /// Change, call off or delete it.
+    pub can_edit: bool,
+    /// Ask people, pick the side, call it off — captains, vice captains and
+    /// the secretary.
+    pub can_manage_squad: bool,
+}
+
+impl FixtureView {
+    async fn for_viewer(state: &AppState, event: Event, user_id: Uuid) -> ApiResult<Self> {
+        let can_edit = can_edit_fixture(state, &event, user_id).await?;
+        let can_manage_squad = clubs_repo::effective_membership_role(&state.pool, event.club_id, user_id, event.team_id)
+            .await?
+            .is_some_and(|role| role.can(Permission::ManageSelection));
+        Ok(Self { event, can_edit, can_manage_squad })
+    }
+}
+
 async fn get_event(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(id): Path<Uuid>,
-) -> ApiResult<Json<Event>> {
+) -> ApiResult<Json<FixtureView>> {
     let event = events_repo::get_event(&state.pool, id)
         .await?
         .ok_or_else(|| ApiError::not_found("event not found"))?;
     require_club_member(&state, event.club_id, auth.user_id).await?;
-    Ok(Json(event))
+    Ok(Json(FixtureView::for_viewer(&state, event, auth.user_id).await?))
 }
 
 async fn update_event(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(id): Path<Uuid>,
-    Json(body): Json<UpdateEventRequest>,
-) -> ApiResult<Json<Event>> {
+    Json(mut body): Json<UpdateEventRequest>,
+) -> ApiResult<Json<FixtureView>> {
     body.validate()?;
-    require_event_permission(&state, id, auth.user_id, Permission::ManageEvents).await?;
+    let before = require_fixture_editor(&state, id, auth.user_id).await?;
+    if let Some(title) = &body.title {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(ApiError::bad_request("Give the fixture a name"));
+        }
+        body.title = Some(title.to_string());
+    }
+    // Moving a fixture moves all of it: an app that sends only the new start
+    // means "same length, new time", and the old end would otherwise be left
+    // behind — before the new start, which the table refuses outright.
+    let (start_at, end_at) = moved(before.start_at, before.end_at, body.start_at, body.end_at);
+    if end_at <= start_at {
+        return Err(ApiError::bad_request("The fixture has to finish after it starts"));
+    }
+    body.start_at = Some(start_at);
+    body.end_at = Some(end_at);
+    // One of the hosting club's own grounds, not an id from somewhere else.
+    if let Some(Some(venue)) = body.venue_id {
+        let owner = fishers_db::repos::venue_hire::get_venue_club_id(&state.pool, venue).await?;
+        if owner != Some(before.club_id) {
+            return Err(ApiError::bad_request("That ground isn't one of this club's"));
+        }
+    }
+    // The editor sends the keys it changed — opposition, home or away — and
+    // the rest stay: a series' week, a nets booking, the session note.
+    if let Some(patch) = body.metadata.take() {
+        body.metadata = Some(merged(&before.metadata, patch));
+    }
+
     let event = events_repo::update_event(&state.pool, id, &body).await?;
     // An app that edits the old per-player fee keeps the cost in step — unless
     // the event is split as a total (that is not a fee a head) or already billed.
@@ -346,7 +401,112 @@ async fn update_event(
             tx.commit().await?;
         }
     }
-    Ok(Json(events_repo::get_event(&state.pool, id).await?.unwrap_or(event)))
+    let event = events_repo::get_event(&state.pool, id).await?.unwrap_or(event);
+    tell_them_it_moved(&state, &before, &event, auth.user_id).await;
+    Ok(Json(FixtureView::for_viewer(&state, event, auth.user_id).await?))
+}
+
+/// The new start and end, when an edit moves either.
+fn moved(
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    new_start: Option<DateTime<Utc>>,
+    new_end: Option<DateTime<Utc>>,
+) -> (DateTime<Utc>, DateTime<Utc>) {
+    match (new_start, new_end) {
+        (Some(s), Some(e)) => (s, e),
+        (Some(s), None) => (s, s + (end - start)),
+        (None, Some(e)) => (start, e),
+        (None, None) => (start, end),
+    }
+}
+
+/// `patch`'s keys over `current`'s; a `null` takes a key off. Anything that is
+/// not an object on either side is replaced whole, as before.
+fn merged(current: &serde_json::Value, patch: serde_json::Value) -> serde_json::Value {
+    match (current, patch) {
+        (serde_json::Value::Object(current), serde_json::Value::Object(patch)) => {
+            let mut out = current.clone();
+            for (key, value) in patch {
+                if value.is_null() {
+                    out.remove(&key);
+                } else {
+                    out.insert(key, value);
+                }
+            }
+            serde_json::Value::Object(out)
+        }
+        (_, patch) => patch,
+    }
+}
+
+/// A fixture that moves, or moves ground, is news to everybody coming. A new
+/// name or a fee is not worth a buzz in somebody's pocket.
+async fn tell_them_it_moved(state: &AppState, before: &Event, after: &Event, by: Uuid) {
+    let moved = before.start_at != after.start_at;
+    let regrounded = before.venue_id != after.venue_id;
+    if !(moved || regrounded) || after.start_at < Utc::now() {
+        return;
+    }
+    if matches!(after.status, EventStatus::Cancelled | EventStatus::Completed) {
+        return;
+    }
+    let when = after.start_at.format("%a %-d %b, %H:%M");
+    let body = if moved {
+        format!("{} has moved. It is now {when}.", after.title)
+    } else {
+        format!("{} has a new ground. Still {when}.", after.title)
+    };
+    let people = events_repo::people_to_tell(&state.pool, after.id, by).await.unwrap_or_default();
+    for user_id in people {
+        state
+            .notify_text(user_id, "fixture_update", &after.title, &body, serde_json::json!({ "event_id": after.id }))
+            .await;
+    }
+}
+
+/// Takes a fixture out of the diary — a duplicate, a date entered wrong, a
+/// match that was never going to happen.
+///
+/// One with money or a result on it is called off instead, so the bill, the
+/// tickets and the scorecard keep something to point at.
+async fn delete_event(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    let event = require_fixture_editor(&state, id, auth.user_id).await?;
+    if let Some(reason) = events_repo::delete_blocker(&state.pool, id).await? {
+        return Err(ApiError::conflict(match reason.as_str() {
+            "billed" => "Players have been billed for this fixture, so it can't be deleted. Call it off instead.",
+            "paid" | "tickets" => "Money has been paid for this fixture, so it can't be deleted. Call it off instead.",
+            "books" => "This fixture is in the club's books, so it can't be deleted. Call it off instead.",
+            _ => "This fixture has been scored, so it can't be deleted. Call it off instead.",
+        }));
+    }
+    // Asked before the rows that say who was asked go with it.
+    let people = if event.start_at > Utc::now()
+        && !matches!(event.status, EventStatus::Cancelled | EventStatus::Completed)
+    {
+        events_repo::people_to_tell(&state.pool, id, auth.user_id).await?
+    } else {
+        Vec::new()
+    };
+    if !events_repo::delete_event(&state.pool, id).await? {
+        return Err(ApiError::not_found("event not found"));
+    }
+    let body = format!(
+        "{} on {} is off the fixture list.",
+        event.title,
+        event.start_at.format("%a %-d %b")
+    );
+    for user_id in people {
+        // No event id: there is nothing left to open. The club is.
+        state
+            .notify_text(user_id, "fixture_removed", &event.title, &body, serde_json::json!({ "club_id": event.club_id }))
+            .await;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn rsvp(
@@ -488,6 +648,37 @@ fn is_practice(subtype: EventSubtype) -> bool {
 /// (`metadata.series_index`, from 0). A lone event is 0.
 fn series_index(metadata: &serde_json::Value) -> u64 {
     metadata.get("series_index").and_then(|v| v.as_u64()).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+    use chrono::TimeZone;
+    use serde_json::json;
+
+    fn at(h: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 12, 12, h, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn a_new_start_on_its_own_keeps_the_fixture_s_length() {
+        let next_week = at(13) + chrono::Duration::days(7);
+        assert_eq!(moved(at(13), at(19), Some(next_week), None), (next_week, next_week + chrono::Duration::hours(6)));
+    }
+
+    #[test]
+    fn a_start_and_an_end_are_taken_as_given() {
+        assert_eq!(moved(at(13), at(19), Some(at(10)), Some(at(12))), (at(10), at(12)));
+        assert_eq!(moved(at(13), at(19), None, Some(at(18))), (at(13), at(18)));
+        assert_eq!(moved(at(13), at(19), None, None), (at(13), at(19)));
+    }
+
+    #[test]
+    fn an_edit_changes_the_keys_it_sends_and_keeps_the_rest() {
+        let current = json!({"opposition": "Old Town", "series_index": 2, "home_or_away": "home"});
+        let out = merged(&current, json!({"opposition": "New Town", "home_or_away": null}));
+        assert_eq!(out, json!({"opposition": "New Town", "series_index": 2}));
+    }
 }
 
 #[cfg(test)]

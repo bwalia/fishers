@@ -411,7 +411,7 @@ private fun Form(state: CreateFixtureState, model: CreateFixtureViewModel, modif
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+internal fun Section(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeading(title)
         content()
@@ -419,7 +419,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -503,21 +503,25 @@ private fun NewGround(busy: Boolean, onAdd: (String) -> Unit) {
 }
 
 /**
- * The calendar, from today on. The picker speaks UTC midnights, so a day is
- * read back as a UTC date — reading it in the phone's zone puts a match a day
- * early for anyone west of Greenwich.
+ * The calendar, from [earliest] on — today, for a new fixture. The picker
+ * speaks UTC midnights, so a day is read back as a UTC date — reading it in
+ * the phone's zone puts a match a day early for anyone west of Greenwich.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DayPicker(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
-    val today = remember { LocalDate.now() }
+internal fun DayPicker(
+    initial: LocalDate,
+    onPick: (LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+    earliest: LocalDate = remember { LocalDate.now() },
+) {
     val state = rememberDatePickerState(
         initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
         selectableDates = object : SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long): Boolean =
-                !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isBefore(today)
+                !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isBefore(earliest)
 
-            override fun isSelectableYear(year: Int): Boolean = year >= today.year
+            override fun isSelectableYear(year: Int): Boolean = year >= earliest.year
         },
     )
     DatePickerDialog(
@@ -539,7 +543,7 @@ private fun DayPicker(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeOfDayPicker(initial: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
+internal fun TimeOfDayPicker(initial: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val state = rememberTimePickerState(
         initialHour = initial.hour,

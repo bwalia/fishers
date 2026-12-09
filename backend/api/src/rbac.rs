@@ -92,6 +92,51 @@ pub async fn require_event_permission(
     Ok((event, role))
 }
 
+/// Who may change or delete a fixture: whoever set it up, while they are still
+/// in the club, and anyone who runs fixtures for it — its team's captain, a
+/// club captain, the secretary.
+///
+/// The creator counts on their own. A captain who stands down keeps the
+/// fixtures they put in the diary; without that, the person who made the
+/// mistake is the one person who cannot fix it.
+pub fn may_edit_fixture(role: Option<UserRole>, is_creator: bool) -> bool {
+    match role {
+        None => false,
+        Some(role) => is_creator || role.can(Permission::ManageEvents),
+    }
+}
+
+/// Whether `user_id` may edit or delete this fixture, for the apps to decide
+/// whether to show the buttons at all.
+pub async fn can_edit_fixture(
+    state: &AppState,
+    event: &fishers_domain::Event,
+    user_id: Uuid,
+) -> ApiResult<bool> {
+    let role =
+        clubs_repo::effective_membership_role(&state.pool, event.club_id, user_id, event.team_id)
+            .await?;
+    Ok(may_edit_fixture(role, event.created_by == user_id))
+}
+
+/// The fixture, when `user_id` may edit or delete it.
+pub async fn require_fixture_editor(
+    state: &AppState,
+    event_id: Uuid,
+    user_id: Uuid,
+) -> ApiResult<fishers_domain::Event> {
+    let event = events_repo::get_event(&state.pool, event_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("event not found"))?;
+    if can_edit_fixture(state, &event, user_id).await? {
+        Ok(event)
+    } else {
+        Err(ApiError::forbidden(
+            "Only whoever set this fixture up, a captain or the club secretary can change it",
+        ))
+    }
+}
+
 /// Secretary-only actions (manage members / assign captain).
 pub async fn require_secretary(
     state: &AppState,
@@ -195,6 +240,41 @@ pub async fn require_platform_admin(state: &AppState, user_id: Uuid) -> ApiResul
         return Ok(());
     }
     Err(ApiError::not_found("no such endpoint"))
+}
+
+#[cfg(test)]
+mod fixture_editor_tests {
+    use super::may_edit_fixture;
+    use fishers_domain::UserRole;
+
+    #[test]
+    fn the_secretary_and_captains_can_edit_any_fixture() {
+        for role in [UserRole::SuperAdmin, UserRole::ClubAdmin, UserRole::TeamCaptain] {
+            assert!(may_edit_fixture(Some(role), false), "{role:?}");
+        }
+    }
+
+    #[test]
+    fn whoever_set_it_up_can_edit_it_whatever_their_role_now() {
+        for role in [UserRole::TeamViceCaptain, UserRole::Member, UserRole::Guest] {
+            assert!(may_edit_fixture(Some(role), true), "{role:?}");
+        }
+    }
+
+    #[test]
+    fn other_players_cannot() {
+        for role in [UserRole::TeamViceCaptain, UserRole::Member, UserRole::Guest] {
+            assert!(!may_edit_fixture(Some(role), false), "{role:?}");
+        }
+    }
+
+    /// Left the club, or was removed: setting the fixture up once is not a
+    /// key to the diary for ever.
+    #[test]
+    fn nobody_outside_the_club_can_even_if_they_set_it_up() {
+        assert!(!may_edit_fixture(None, true));
+        assert!(!may_edit_fixture(None, false));
+    }
 }
 
 #[cfg(test)]

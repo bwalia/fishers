@@ -76,4 +76,72 @@ final class FixturesTests: XCTestCase {
         XCTAssertNil(without.guestsAllowed)
         XCTAssertNil(without.placesLeft)
     }
+
+    // MARK: Editing and deleting a fixture
+
+    private func event(_ extra: String = "") throws -> Event {
+        try decoder.decode(Event.self, from: Data("""
+        {"id":"\(UUID().uuidString)","club_id":"\(UUID().uuidString)","sport":"cricket",
+         "event_subtype":"friendly","title":"Sunday friendly","venue_id":"\(UUID().uuidString)",
+         "start_at":"2026-12-13T13:00:00Z","end_at":"2026-12-13T19:00:00Z",
+         "fee_currency":"GBP","status":"scheduled"\(extra)}
+        """.utf8))
+    }
+
+    func testCanEditAndCanManageSquadDecode() throws {
+        let editor = try event(#","can_edit":true,"can_manage_squad":false"#)
+        XCTAssertEqual(editor.canEdit, true)
+        XCTAssertEqual(editor.canManageSquad, false)
+    }
+
+    /// A list row, or a server from before them, sends neither — which reads
+    /// as no, not as a decoding failure.
+    func testAnEventWithoutTheFlagsStillDecodesAndCannotBeEdited() throws {
+        let plain = try event()
+        XCTAssertNil(plain.canEdit)
+        XCTAssertNil(plain.canManageSquad)
+        XCTAssertFalse(plain.canEdit == true)
+    }
+
+    private func encoded(_ body: UpdateEventBody) throws -> [String: Any] {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(body)) as? [String: Any])
+    }
+
+    func testClearingTheGroundSendsAnExplicitNull() throws {
+        let json = try encoded(UpdateEventBody(venueId: .some(nil)))
+        XCTAssertEqual(json.count, 1)
+        XCTAssertTrue(json["venue_id"] is NSNull, "\(json)")
+    }
+
+    func testAnUntouchedGroundIsLeftOut() throws {
+        let json = try encoded(UpdateEventBody(title: "Renamed"))
+        XCTAssertEqual(json["title"] as? String, "Renamed")
+        XCTAssertNil(json["venue_id"], "an omitted key leaves the ground alone; null would clear it")
+    }
+
+    func testOnlyWhatChangedIsSent() throws {
+        let fixture = try event()
+        XCTAssertTrue(UpdateEventBody.changes(
+            from: fixture, title: "  Sunday friendly ", start: fixture.startAt, end: fixture.endAt, venueId: fixture.venueId
+        ).isEmpty)
+
+        let later = fixture.startAt.addingTimeInterval(3600)
+        let ground = UUID()
+        let moved = UpdateEventBody.changes(
+            from: fixture, title: "Sunday friendly", start: later, end: fixture.endAt, venueId: ground
+        )
+        XCTAssertEqual(moved, UpdateEventBody(startAt: later, venueId: .some(ground)))
+        let json = try encoded(moved)
+        XCTAssertEqual(json["start_at"] as? String, "2026-12-13T14:00:00Z")
+        XCTAssertEqual(json["venue_id"] as? String, ground.uuidString)
+        XCTAssertNil(json["end_at"])
+        XCTAssertNil(json["title"])
+
+        let cleared = UpdateEventBody.changes(
+            from: fixture, title: "Sunday friendly", start: fixture.startAt, end: fixture.endAt, venueId: nil
+        )
+        XCTAssertEqual(cleared, UpdateEventBody(venueId: .some(nil)))
+    }
 }

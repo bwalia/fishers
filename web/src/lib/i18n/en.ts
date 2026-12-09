@@ -6083,6 +6083,31 @@ export const en = {
   "billing.received": "It arrived",
   "billing.not_received": "Not found",
 
+  // MARK: Editing and deleting a fixture
+  "fe.edit": "Edit fixture",
+  "fe.edit_hint": "Change the name, the time or the ground. If the time or the ground changes, everybody coming is told.",
+  "fe.name": "Name",
+  "fe.starts": "Starts",
+  "fe.finishes": "Finishes",
+  "fe.date": "Date",
+  "fe.time": "Time",
+  "fe.ground": "Ground",
+  "fe.no_ground": "Not decided yet",
+  "fe.save": "Save changes",
+  "fe.saving": "Saving…",
+  "fe.saved": "Fixture updated.",
+  "fe.cancel": "Cancel",
+  "fe.name_needed": "Give the fixture a name.",
+  "fe.finish_after_start": "It has to finish after it starts.",
+  "fe.could_not_save": "Couldn't save the fixture. Try again.",
+  "fe.delete": "Delete fixture",
+  "fe.delete_title": "Delete this fixture?",
+  "fe.delete_body": "It comes off the fixture list for good, and everybody who was asked is told. To keep its history, call it off instead.",
+  "fe.delete_confirm": "Delete",
+  "fe.deleting": "Deleting…",
+  "fe.deleted": "Fixture deleted. Everybody who was asked has been told.",
+  "fe.could_not_delete": "Couldn't delete the fixture.",
+
 } as const;
 
 /// Every key the product can say. Derived, never written by hand.

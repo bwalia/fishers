@@ -55,6 +55,9 @@ struct CalendarPane: View {
         }
         .task { await vm.load() }
         .refreshable { await vm.load() }
+        .onReceive(NotificationCenter.default.publisher(for: .fixtureChanged)) { _ in
+            Task { await vm.load() }
+        }
     }
 
     private var header: some View {

@@ -97,13 +97,20 @@ export default function EventsPage() {
 
   useEffect(() => {
     // ?new=1 from the getting-started guide: open the form on arrival.
-    if (new URLSearchParams(window.location.search).get("new") === "1") setScheduling("match");
+    const asked = new URLSearchParams(window.location.search);
+    if (asked.get("new") === "1") setScheduling("match");
+    // ?removed=1 from a fixture just deleted: say so here, where it is gone
+    // from, and take the flag off so a reload does not say it again.
+    if (asked.get("removed") === "1") {
+      setNotice(t("fe.deleted"));
+      window.history.replaceState(null, "", window.location.pathname);
+    }
     try {
       setGuide(localStorage.getItem(GUIDE_KEY) !== "1");
     } catch {
       setGuide(true);
     }
-  }, []);
+  }, [t]);
 
   const load = useCallback(async () => {
     // From a few hours back, so a match on now is still here.

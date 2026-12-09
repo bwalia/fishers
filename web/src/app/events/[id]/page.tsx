@@ -2,12 +2,14 @@
 
 import { use, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   api,
   money,
   readErr,
   type ClubMemberRow,
   type EventRow,
+  type Venue,
 } from "@/lib/api";
 import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/Icon";
@@ -18,7 +20,7 @@ import { useRequireAuth } from "@/lib/require-auth";
 import { brand } from "@/brand.generated";
 import { useT } from "@/lib/i18n/provider";
 import type { Key } from "@/lib/i18n/en";
-import { PRACTICE_LABEL, isPractice, seriesWeek, sessionNote } from "@/lib/sessions";
+import { PRACTICE_LABEL, isPractice, seriesWeek, sessionNote, toLocalInput } from "@/lib/sessions";
 
 /// Everyone the fixture knows about, and what they said.
 type Attendee = {
@@ -76,6 +78,8 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
   /// it does, the older per-fixture fee lines would say something different
   /// from the bill, so they step aside.
   const [billing, setBilling] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const router = useRouter();
 
   const load = useCallback(async () => {
     try {
@@ -152,6 +156,10 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
   const session = isPractice(event.event_subtype) ? event.event_subtype : null;
   const week = session ? seriesWeek(event.metadata) : null;
   const sessionText = session ? sessionNote(event.metadata) : null;
+  // The server says what this person may do; buttons it would refuse are not
+  // shown, rather than shown and then answered with "not allowed".
+  const canEdit = event.can_edit === true;
+  const canManageSquad = event.can_manage_squad === true;
 
   return (
     <main id="main">
@@ -175,10 +183,30 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
             <span className="tag danger">{event.status}</span>
           )}
         </div>
+        {canEdit && !editing && (
+          <div className="field-row" style={{ marginTop: "var(--s4)" }}>
+            <button className="btn" type="button" onClick={() => { setEditing(true); setNote(null); }}>
+              <Icon name="edit" size={16} /> {t("fe.edit")}
+            </button>
+          </div>
+        )}
       </section>
 
       {error && <p className="error">{error}</p>}
-      {note && <p className="notice">{note}</p>}
+      {note && <p className="notice" role="status">{note}</p>}
+
+      {canEdit && editing && (
+        <EditFixture
+          event={event}
+          onClose={() => setEditing(false)}
+          onSaved={async () => {
+            // Read back first, so "updated" never sits above the old details.
+            await load();
+            setEditing(false);
+            setNote(t("fe.saved"));
+          }}
+        />
+      )}
 
       <div className="pro-cols">
         <div className="pro-main">
@@ -217,7 +245,7 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
           <div className="panel">
             <div className="panel-head">
               <h2>{t("ev.who_is_coming")}</h2>
-              {!session && (
+              {!session && canManageSquad && (
                 <Link className="btn ghost sm" href={`/events/${id}/selection`}>
                   {t("ev.pick_the_squad")}
                 </Link>
@@ -296,9 +324,24 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
             )}
           </div>
 
-          <Invite eventId={id} clubId={event.club_id} asked={attendees} onInvited={load} />
+          {canManageSquad && (
+            <Invite eventId={id} clubId={event.club_id} asked={attendees} onInvited={load} />
+          )}
 
-          <Tickets event={event} onSaved={load} />
+          {canEdit ? (
+            <Tickets event={event} onSaved={load} />
+          ) : (
+            event.ticket_price_cents != null && (
+              <div className="panel">
+                <div className="panel-head">
+                  <h2>{t("ev.tickets")}</h2>
+                  <Link className="btn ghost sm" href={`/events/${event.id}/tickets`}>
+                    {t("ev.see_bookings")}
+                  </Link>
+                </div>
+              </div>
+            )
+          )}
         </div>
 
         <aside className="pro-rail">
@@ -312,6 +355,7 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
             </div>
           )}
 
+          {(canEdit || canManageSquad) && (
           <CallOff
             status={event.status}
             busy={busy !== null}
@@ -325,6 +369,14 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
               )
             }
           />
+          )}
+
+          {canEdit && (
+            <DeleteFixture
+              eventId={id}
+              onDeleted={() => router.replace("/events?removed=1")}
+            />
+          )}
 
           <p className="muted">
             <Link href="/events">{t("ev.all_fixtures_back")}</Link>
@@ -332,6 +384,216 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
         </aside>
       </div>
     </main>
+  );
+}
+
+/// Changing a fixture: its name, when, and where.
+///
+/// A new start moves the finish with it, the way the server does when only a
+/// start is sent — moving a match to next Saturday should not leave it ending
+/// on this one. Only what changed is sent.
+function EditFixture({
+  event,
+  onClose,
+  onSaved,
+}: {
+  event: EventRow;
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+}) {
+  const t = useT();
+  const firstStart = toLocalInput(new Date(event.start_at));
+  const firstEnd = toLocalInput(new Date(event.end_at));
+  const [title, setTitle] = useState(event.title);
+  const [start, setStart] = useState(firstStart);
+  const [end, setEnd] = useState(firstEnd);
+  const [venueId, setVenueId] = useState(event.venue_id ?? "");
+  const [venues, setVenues] = useState<Venue[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<Venue[]>("GET", `/clubs/${event.club_id}/venues`)
+      .then(setVenues)
+      .catch(() => setVenues([]));
+  }, [event.club_id]);
+
+  const moveStart = (next: string) => {
+    const was = new Date(start).getTime();
+    const length = new Date(end).getTime() - was;
+    setStart(next);
+    const at = new Date(next).getTime();
+    if (Number.isFinite(at) && Number.isFinite(length) && length > 0) {
+      setEnd(toLocalInput(new Date(at + length)));
+    }
+  };
+
+  const nameMissing = title.trim() === "";
+  const startAt = new Date(start);
+  const endAt = new Date(end);
+  const timesBad =
+    !start || !end || !(endAt.getTime() > startAt.getTime());
+  // The current ground may be one the club has since taken off its list; keep
+  // it on offer so opening the editor does not quietly change it.
+  const choices = venues ?? [];
+  const keepsUnlisted = !!event.venue_id && venues !== null && !choices.some((v) => v.id === event.venue_id);
+
+  const save = async () => {
+    if (nameMissing || timesBad) return;
+    const body: Record<string, unknown> = {};
+    if (title.trim() !== event.title) body.title = title.trim();
+    if (start !== firstStart) body.start_at = startAt.toISOString();
+    if (end !== firstEnd) body.end_at = endAt.toISOString();
+    if (venueId !== (event.venue_id ?? "")) body.venue_id = venueId || null;
+    if (Object.keys(body).length === 0) {
+      onClose();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api("PATCH", `/events/${event.id}`, body);
+      await onSaved();
+    } catch (err) {
+      setError(readErr(err, t("fe.could_not_save")));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="panel setup-panel">
+      <h2>{t("fe.edit")}</h2>
+      <p className="muted">{t("fe.edit_hint")}</p>
+
+      <div className="setup-fields">
+        <label htmlFor="fixture-name">
+          {t("fe.name")}
+          <input
+            id="fixture-name"
+            value={title}
+            maxLength={200}
+            onChange={(e) => setTitle(e.target.value)}
+            aria-invalid={nameMissing ? true : undefined}
+            aria-describedby={nameMissing ? "fixture-name-error" : undefined}
+          />
+          {nameMissing && (
+            <span className="field-error" id="fixture-name-error">{t("fe.name_needed")}</span>
+          )}
+        </label>
+        <label htmlFor="fixture-starts">
+          {t("fe.starts")}
+          <input
+            id="fixture-starts"
+            type="datetime-local"
+            value={start}
+            onChange={(e) => moveStart(e.target.value)}
+          />
+        </label>
+        <label htmlFor="fixture-finishes">
+          {t("fe.finishes")}
+          <input
+            id="fixture-finishes"
+            type="datetime-local"
+            value={end}
+            min={start || undefined}
+            onChange={(e) => setEnd(e.target.value)}
+            aria-invalid={timesBad ? true : undefined}
+            aria-describedby={timesBad ? "fixture-times-error" : undefined}
+          />
+          {timesBad && (
+            <span className="field-error" id="fixture-times-error">{t("fe.finish_after_start")}</span>
+          )}
+        </label>
+        <label htmlFor="fixture-ground">
+          {t("fe.ground")}
+          <select
+            id="fixture-ground"
+            value={venueId}
+            disabled={venues === null}
+            onChange={(e) => setVenueId(e.target.value)}
+          >
+            <option value="">{t("fe.no_ground")}</option>
+            {keepsUnlisted && <option value={event.venue_id ?? ""}>{t("fe.ground")}</option>}
+            {choices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          </select>
+        </label>
+      </div>
+
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <div className="field-row" style={{ marginTop: "var(--s4)" }}>
+        <button
+          className="btn primary"
+          type="button"
+          disabled={busy || nameMissing || timesBad}
+          onClick={save}
+        >
+          {busy ? t("fe.saving") : t("fe.save")}
+        </button>
+        <button className="btn" type="button" disabled={busy} onClick={onClose}>
+          {t("fe.cancel")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/// Taking a fixture out of the diary for good — a duplicate, a wrong date.
+///
+/// Asked twice, in the page rather than in a browser dialog: the second press
+/// is right next to a line saying what it does and what to do instead. The
+/// server refuses one with money or a scorecard on it, and says so.
+function DeleteFixture({ eventId, onDeleted }: { eventId: string; onDeleted: () => void }) {
+  const t = useT();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("DELETE", `/events/${eventId}`);
+      onDeleted();
+    } catch (err) {
+      setError(readErr(err, t("fe.could_not_delete")));
+      setBusy(false);
+    }
+  };
+
+  if (!asking) {
+    return (
+      <div className="panel">
+        <button className="btn ghost" type="button" onClick={() => setAsking(true)}>
+          <Icon name="trash" size={16} /> {t("fe.delete")}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="panel" role="group" aria-labelledby="delete-fixture-title">
+      <h2 id="delete-fixture-title">{t("fe.delete_title")}</h2>
+      <p className="muted">{t("fe.delete_body")}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="field-row" style={{ marginTop: "var(--s4)" }}>
+        <button className="btn danger" type="button" disabled={busy} onClick={remove}>
+          {busy ? t("fe.deleting") : t("fe.delete_confirm")}
+        </button>
+        <button
+          className="btn"
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setAsking(false);
+            setError(null);
+          }}
+        >
+          {t("fe.cancel")}
+        </button>
+      </div>
+    </div>
   );
 }
 
