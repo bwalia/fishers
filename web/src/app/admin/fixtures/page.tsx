@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { readErr } from "@/lib/api";
+import { api, readErr } from "@/lib/api";
 import { useRequireAuth } from "@/lib/require-auth";
 import { adminFixtures, type AdminFixtureRow, type FixtureWhen } from "@/lib/admin";
 import { useT } from "@/lib/i18n/provider";
@@ -23,6 +23,8 @@ export default function AdminFixturesPage() {
   const [when, setWhen] = useState<FixtureWhen>("live");
   const [rows, setRows] = useState<AdminFixtureRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     setRows(null);
@@ -37,6 +39,21 @@ export default function AdminFixturesPage() {
   useEffect(() => {
     if (authed) load();
   }, [authed, load]);
+
+  // A platform admin may delete any fixture, played or billed: it goes with
+  // its match, scorecard and bills. Payments and the books keep their entries.
+  const remove = async (id: string) => {
+    setBusy(true);
+    try {
+      await api("DELETE", `/events/${id}`);
+      setConfirming(null);
+      await load();
+    } catch (err) {
+      setError(readErr(err, t("aa.could_not_delete")));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (!authed) return <main id="main" />;
 
@@ -81,6 +98,7 @@ export default function AdminFixturesPage() {
                   <th scope="col">{t("aa.when")}</th>
                   <th scope="col">{t("rest.status")}</th>
                   <th scope="col">{t("aa.scorecard")}</th>
+                  <th scope="col"><span className="sr-only">{t("aa.delete")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -108,6 +126,28 @@ export default function AdminFixturesPage() {
                         <Link href={`/score/${f.match_id}`}>{t("aa.scorecard")}</Link>
                       ) : (
                         <span className="muted">—</span>
+                      )}
+                    </td>
+                    <td>
+                      {confirming === f.id ? (
+                        <span className="field-row">
+                          <span className="muted">{t("aa.confirm_delete_fixture")}</span>
+                          <button
+                            type="button"
+                            className="btn danger sm"
+                            disabled={busy}
+                            onClick={() => remove(f.id)}
+                          >
+                            {busy ? t("fe.deleting") : t("aa.yes_delete")}
+                          </button>
+                          <button type="button" className="btn sm" onClick={() => setConfirming(null)}>
+                            {t("fe.cancel")}
+                          </button>
+                        </span>
+                      ) : (
+                        <button type="button" className="btn ghost sm" onClick={() => setConfirming(f.id)}>
+                          {t("aa.delete")}
+                        </button>
                       )}
                     </td>
                   </tr>

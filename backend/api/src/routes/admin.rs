@@ -33,6 +33,8 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users", get(users))
         .route("/admin/users/{id}", get(user))
         .route("/admin/clubs", get(clubs))
+        .route("/admin/clubs/{id}/delete", post(delete_club))
+        .route("/admin/users/{id}/delete", post(delete_user))
         .route("/admin/fixtures", get(fixtures))
 }
 
@@ -109,6 +111,58 @@ async fn clubs(
     require_platform_admin(&state, auth.user_id).await?;
     let q = search.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     Ok(Json(admin_repo::clubs_list(&state.pool, q).await?))
+}
+
+#[derive(Debug, Deserialize)]
+struct ConfirmName {
+    /// The club's name, typed again. A POST with an id alone is one wrong
+    /// click away from the wrong club; the name is the check a person makes.
+    confirm_name: String,
+}
+
+/// Delete a club and everything in it. Permanent.
+async fn delete_club(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ConfirmName>,
+) -> ApiResult<axum::http::StatusCode> {
+    require_platform_admin(&state, auth.user_id).await?;
+    let club = fishers_db::repos::clubs::get_club(&state.pool, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("no such club"))?;
+    if body.confirm_name.trim() != club.name.trim() {
+        return Err(ApiError::bad_request("Type the club's name exactly to delete it"));
+    }
+    if fishers_db::repos::clubs::club_delete_blocker(&state.pool, id).await?.is_some() {
+        return Err(ApiError::conflict(
+            "This club is paying for the Club plan through Stripe. Cancel the subscription in Stripe first, then delete the club.",
+        ));
+    }
+    fishers_db::repos::clubs::delete_club(&state.pool, id).await?;
+    tracing::warn!(club_id = %id, admin = %auth.user_id, "platform admin deleted a club");
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+/// Delete somebody's account, the way they would delete it themselves: who
+/// they are is wiped and every session ends, and the matches they played
+/// keep their shape with "Deleted member" in their place.
+async fn delete_user(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<axum::http::StatusCode> {
+    require_platform_admin(&state, auth.user_id).await?;
+    if id == auth.user_id {
+        return Err(ApiError::bad_request(
+            "That's your own account. Delete it from your profile instead.",
+        ));
+    }
+    if !fishers_db::repos::users::delete_account(&state.pool, id).await? {
+        return Err(ApiError::not_found("no such person, or already deleted"));
+    }
+    tracing::warn!(user_id = %id, admin = %auth.user_id, "platform admin deleted an account");
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize)]

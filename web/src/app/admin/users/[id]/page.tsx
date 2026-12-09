@@ -3,9 +3,9 @@
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
-import { readErr } from "@/lib/api";
+import { getStoredUser, readErr } from "@/lib/api";
 import { useRequireAuth } from "@/lib/require-auth";
-import { adminUser, career, type AdminUserDetail } from "@/lib/admin";
+import { adminUser, career, deleteUser, type AdminUserDetail } from "@/lib/admin";
 import { useT } from "@/lib/i18n/provider";
 
 /// Everything held about one person.
@@ -209,7 +209,60 @@ export default function AdminUserPage({ params }: { params: Promise<{ id: string
           </>
         )}
       </section>
+
+      {!u.deleted_at && u.id !== getStoredUser()?.id && <DeleteAccount id={u.id} onDeleted={load} />}
     </main>
+  );
+}
+
+/// Two steps, like every delete in the app. The account goes the way somebody
+/// deletes their own: who they are is wiped, their scorecards keep their shape.
+function DeleteAccount({ id, onDeleted }: { id: string; onDeleted: () => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!open)
+    return (
+      <section className="panel">
+        <button type="button" className="btn ghost" onClick={() => setOpen(true)}>
+          {t("aa.delete_account")}
+        </button>
+      </section>
+    );
+
+  return (
+    <section className="panel danger-panel" aria-labelledby="delete-account-title">
+      <h2 id="delete-account-title">{t("aa.delete_account")}</h2>
+      <p className="muted">{t("aa.delete_account_body")}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="field-row">
+        <button
+          type="button"
+          className="btn danger"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              await deleteUser(id);
+              setOpen(false);
+              onDeleted();
+            } catch (err) {
+              setError(readErr(err, t("aa.could_not_delete")));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? t("fe.deleting") : t("aa.delete_forever")}
+        </button>
+        <button type="button" className="btn" onClick={() => setOpen(false)}>
+          {t("fe.cancel")}
+        </button>
+      </div>
+    </section>
   );
 }
 

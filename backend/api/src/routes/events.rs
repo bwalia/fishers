@@ -476,7 +476,11 @@ async fn delete_event(
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
     let event = require_fixture_editor(&state, id, auth.user_id).await?;
-    if let Some(reason) = events_repo::delete_blocker(&state.pool, id).await? {
+    // A platform admin may delete anything: a played fixture goes with its
+    // scorecard, a billed one with its bills. Everybody else is told to call
+    // it off, so a club's records survive a secretary's mistake.
+    let admin = crate::rbac::is_platform_admin(&state, auth.user_id).await?;
+    if let Some(reason) = events_repo::delete_blocker(&state.pool, id).await?.filter(|_| !admin) {
         return Err(ApiError::conflict(match reason.as_str() {
             "billed" => "Players have been billed for this fixture, so it can't be deleted. Call it off instead.",
             "paid" | "tickets" => "Money has been paid for this fixture, so it can't be deleted. Call it off instead.",
