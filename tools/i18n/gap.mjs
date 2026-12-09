@@ -89,6 +89,8 @@ const NOT_WORDS = new Set([
   "FISHERS_API_URL", "FISHERS_WEB_URL", "FISHERS_UITEST_ACCESS_TOKEN", "FISHERS_UITEST_REFRESH_TOKEN",
   "-FishersSignOutOnLaunch", "fishers:fixtures-guide-dismissed", "OfflineCache", "invalidURL",
   "com.google.GIDSignIn", "Content-Type", "cricket_season=true&", ":welcomed", "+captain",
+  // NotificationCenter names, posted and observed inside the app.
+  "fishers.fixtureChanged",
   // Formats and locales, read by a formatter and never by a person.
   "HH:mm", "EEE HH:mm", "yyyy-MM-dd", "en_GB", "en_US_POSIX", "in (\\d+)s", "Europe/London",
   // Codes a comparison depends on: iCal weekdays, the Test match format, the

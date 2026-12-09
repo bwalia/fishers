@@ -179,6 +179,14 @@ data class FishersEvent(
     @SerialName("my_rsvp") val myRsvp: RsvpStatus? = null,
     /** Free-form. For nets and training: `note`, and `series_index` of `series_count`. */
     val metadata: JsonElement? = null,
+    /**
+     * Whether this person may edit or delete it: whoever set it up, a captain,
+     * the secretary. Sent by `GET` and `PATCH /events/{id}` only, so a fixture
+     * read from anywhere else offers neither.
+     */
+    @SerialName("can_edit") val canEdit: Boolean = false,
+    /** Captains, vice captains and the secretary: invite, pick the side, call it off. */
+    @SerialName("can_manage_squad") val canManageSquad: Boolean = false,
 ) {
     val startsAt: Instant? get() = runCatching { Instant.parse(startAt) }.getOrNull()
 

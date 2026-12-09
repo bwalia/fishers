@@ -6,8 +6,6 @@ struct SelectionBoardView: View {
     let eventId: UUID
     @StateObject private var store: SelectionStore
     @State private var isChangingStatus = false
-    @State private var statusNote = ""
-    @State private var newStatus = "postponed"
 
     init(eventId: UUID) {
         self.eventId = eventId
@@ -70,7 +68,9 @@ struct SelectionBoardView: View {
             publishBar
         }
         .sheet(isPresented: $isChangingStatus) {
-            statusSheet
+            FixtureStatusSheet { status, note in
+                Task { await store.updateStatus(status, note: note) }
+            }
         }
         .task { await store.load() }
         .refreshable { await store.load() }
@@ -256,8 +256,18 @@ struct SelectionBoardView: View {
         .padding()
         .background(.bar)
     }
+}
 
-    private var statusSheet: some View {
+/// Postponed, called off, or back on — and a line saying why, posted to the
+/// club thread. From the selection board and from the fixture itself, for
+/// whoever made it.
+struct FixtureStatusSheet: View {
+    let onAnnounce: (_ status: String, _ note: String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var newStatus = "postponed"
+    @State private var statusNote = ""
+
+    var body: some View {
         NavigationStack {
             Form {
                 Section(tr("What's happening")) {
@@ -281,15 +291,12 @@ struct SelectionBoardView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(t("sc.cancel")) { isChangingStatus = false }
+                    Button(t("sc.cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(t("ld.announce")) {
-                        let status = newStatus
-                        let note = statusNote.isEmpty ? nil : statusNote
-                        isChangingStatus = false
-                        statusNote = ""
-                        Task { await store.updateStatus(status, note: note) }
+                        onAnnounce(newStatus, statusNote.isEmpty ? nil : statusNote)
+                        dismiss()
                     }
                 }
             }

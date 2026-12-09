@@ -97,7 +97,9 @@ pub struct CreateEventRequest {
 #[derive(Debug, Clone, Deserialize, Validate)]
 pub struct UpdateEventRequest {
     pub title: Option<String>,
-    pub venue_id: Option<Uuid>,
+    /// Absent leaves the ground; `null` takes it off — "not decided yet".
+    #[serde(default, deserialize_with = "crate::double_option")]
+    pub venue_id: Option<Option<Uuid>>,
     pub start_at: Option<DateTime<Utc>>,
     pub end_at: Option<DateTime<Utc>>,
     pub capacity: Option<i32>,

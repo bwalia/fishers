@@ -1,6 +1,13 @@
 import SwiftUI
 import SwiftData
 
+extension Notification.Name {
+    /// A fixture was edited, called off or deleted from its own screen. Lists
+    /// that show fixtures reload. The object is the fixture's id; a deletion
+    /// says so in `userInfo["deleted"]`.
+    static let fixtureChanged = Notification.Name("fishers.fixtureChanged")
+}
+
 struct EventDetailView: View {
     let eventId: UUID
     /// Said once on arrival — "8 sessions scheduled" after a weekly series.
@@ -9,6 +16,7 @@ struct EventDetailView: View {
     var openWhoCame = false
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var money: EventMoneyStore
     @State private var event: Event?
     @State private var attendees: [AttendeeSummary] = []
@@ -19,6 +27,13 @@ struct EventDetailView: View {
     @State private var existingCricket: CricketMatchDTO?
     @State private var hasLocalMatch = false
     @State private var showingCached = false
+    /// "Fixture updated." — said at the top, where the edit was started.
+    @State private var saved: String?
+    @State private var editing = false
+    @State private var changingStatus = false
+    @State private var confirmingDelete = false
+    @State private var deleting = false
+    @State private var deleteError: String?
 
     init(eventId: UUID, notice: String? = nil, openWhoCame: Bool = false) {
         self.eventId = eventId
@@ -30,7 +45,7 @@ struct EventDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if let notice {
+                if let notice = saved ?? notice {
                     Label(notice, systemImage: "checkmark.circle.fill")
                         .font(FishersTheme.subhead.weight(.semibold))
                         .foregroundStyle(FishersTheme.available)
@@ -66,7 +81,10 @@ struct EventDetailView: View {
                         .buttonStyle(.bordered)
                     }
                     attendeesSection
-                    if event.eventSubtype == "friendly" || event.eventSubtype == "league_match" {
+                    // Picking the side, and calling it off from there, is the
+                    // captains' and the secretary's.
+                    if (event.eventSubtype == "friendly" || event.eventSubtype == "league_match")
+                        && managesSquad(event) {
                         NavigationLink {
                             SelectionBoardView(eventId: eventId)
                         } label: {
@@ -92,6 +110,39 @@ struct EventDetailView: View {
         }
         .navigationTitle(t("ev.event"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { manageMenu }
+        }
+        .sheet(isPresented: $editing) {
+            if let event {
+                EditFixtureSheet(event: event) { updated in
+                    self.event = updated
+                    OfflineCache.saveEvent(updated)
+                    saved = t("fe.saved")
+                    NotificationCenter.default.post(name: .fixtureChanged, object: eventId)
+                }
+            }
+        }
+        .sheet(isPresented: $changingStatus) {
+            FixtureStatusSheet { status, note in
+                Task { await changeStatus(status, note: note) }
+            }
+        }
+        .confirmationDialog(t("fe.delete_title"), isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button(t("fe.delete_confirm"), role: .destructive) {
+                Task { await deleteFixture() }
+            }
+            Button(t("fe.cancel"), role: .cancel) {}
+        } message: {
+            Text(t("fe.delete_body"))
+        }
+        .alert(
+            t("fe.could_not_delete"),
+            isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })
+        ) {
+        } message: {
+            Text(deleteError ?? "")
+        }
         .task { await load() }
         .task { await money.load() }
         // Every ball, the toss, the result — as the scorer records them.
@@ -106,6 +157,74 @@ struct EventDetailView: View {
                     break
                 }
             }
+        }
+    }
+
+    /// Edit, call off and delete, for the people the server lets use them.
+    /// Not from the copy saved on this phone: none of them works offline.
+    @ViewBuilder
+    private var manageMenu: some View {
+        if deleting {
+            HStack(spacing: 6) {
+                ProgressView()
+                Text(t("fe.deleting")).font(FishersTheme.footnote)
+            }
+        } else if let event, !showingCached, event.canEdit == true || managesSquad(event) {
+            Menu {
+                if event.canEdit == true {
+                    Button {
+                        editing = true
+                    } label: {
+                        Label(t("fe.edit"), systemImage: "pencil")
+                    }
+                }
+                Button {
+                    changingStatus = true
+                } label: {
+                    Label(t("ld.delay_or_call_off"), systemImage: "cloud.rain.fill")
+                }
+                if event.canEdit == true {
+                    Divider()
+                    Button(role: .destructive) {
+                        confirmingDelete = true
+                    } label: {
+                        Label(t("fe.delete"), systemImage: "trash")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .accessibilityLabel(t("sc.more"))
+        }
+    }
+
+    /// Captains, vice captains and the secretary. A server from before it
+    /// said so leaves `can_manage_squad` out, and the club role answers.
+    private func managesSquad(_ event: Event) -> Bool {
+        event.canManageSquad ?? roleInfo?.role.canManageSelection ?? false
+    }
+
+    private func changeStatus(_ status: String, note: String?) async {
+        do {
+            try await FishersAPI.updateFixtureStatus(eventId: eventId, status: status, note: note)
+            await load()
+            NotificationCenter.default.post(name: .fixtureChanged, object: eventId)
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// Gone for good: back to the list, which drops it and says so. A
+    /// fixture with money or a result on it is refused with the reason.
+    private func deleteFixture() async {
+        deleting = true
+        defer { deleting = false }
+        do {
+            try await FishersAPI.deleteEvent(id: eventId)
+            NotificationCenter.default.post(name: .fixtureChanged, object: eventId, userInfo: ["deleted": true])
+            dismiss()
+        } catch {
+            deleteError = (error as? APIError)?.friendlyMessage ?? error.localizedDescription
         }
     }
 
@@ -271,6 +390,14 @@ struct EventDetailView: View {
                  + " – "
                  + event.endAt.formatted(date: .omitted, time: .shortened))
                 .foregroundStyle(.secondary)
+            if event.status == "postponed" || event.status == "cancelled" {
+                Text(tr(event.status.capitalized))
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(FishersTheme.unavailable.opacity(0.18), in: Capsule())
+                    .foregroundStyle(FishersTheme.unavailable)
+            }
             if event.isPractice {
                 if let week = Practice.weekOf(event.metadata) {
                     Text(week).font(.subheadline).foregroundStyle(.secondary)

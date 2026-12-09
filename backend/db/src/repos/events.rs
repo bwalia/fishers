@@ -316,7 +316,7 @@ pub async fn update_event(
         .ok_or(sqlx::Error::RowNotFound)?;
 
     let title = req.title.clone().unwrap_or(current.title);
-    let venue_id = req.venue_id.or(current.venue_id);
+    let venue_id = req.venue_id.unwrap_or(current.venue_id);
     let start_at = req.start_at.unwrap_or(current.start_at);
     let end_at = req.end_at.unwrap_or(current.end_at);
     let capacity = req.capacity.or(current.capacity);
@@ -381,6 +381,64 @@ pub async fn cancel_event(pool: &PgPool, event_id: Uuid) -> Result<Event, sqlx::
     .bind(EventStatus::Cancelled)
     .fetch_one(pool)
     .await
+}
+
+/// Why this fixture must be called off rather than deleted, if it must.
+///
+/// Money and results outlive a fixture: a bill, a paid ticket, a payment, a
+/// line in the club's books or a scored match all point at it, and deleting
+/// would either fail on them or quietly take them along. Calling it off keeps
+/// all of that and still tells everybody it is not happening.
+pub async fn delete_blocker(pool: &PgPool, event_id: Uuid) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar::<_, Option<String>>(
+        r#"
+        SELECT CASE
+          WHEN EXISTS (SELECT 1 FROM event_bills WHERE event_id = $1) THEN 'billed'
+          WHEN EXISTS (SELECT 1 FROM payments WHERE event_id = $1
+                         AND status IN ('succeeded', 'refunded')) THEN 'paid'
+          WHEN EXISTS (SELECT 1 FROM event_tickets WHERE event_id = $1
+                         AND status = 'paid') THEN 'tickets'
+          WHEN EXISTS (SELECT 1 FROM club_account_transactions WHERE event_id = $1)
+            OR EXISTS (SELECT 1 FROM club_account_debts WHERE event_id = $1) THEN 'books'
+          WHEN EXISTS (SELECT 1 FROM match_results WHERE event_id = $1)
+            OR EXISTS (SELECT 1 FROM player_match_lines WHERE event_id = $1)
+            OR EXISTS (SELECT 1 FROM cricket_matches WHERE event_id = $1
+                         AND status NOT IN ('scheduled', 'preparing', 'toss',
+                                            'selecting_xi', 'ready')) THEN 'scored'
+        END
+        "#,
+    )
+    .bind(event_id)
+    .fetch_one(pool)
+    .await
+}
+
+/// Everybody asked to a fixture who has not already said they cannot come —
+/// the people who would otherwise turn up to a fixture that is gone.
+pub async fn people_to_tell(
+    pool: &PgPool,
+    event_id: Uuid,
+    except: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT user_id FROM event_invites
+         WHERE event_id = $1 AND user_id <> $2 AND status <> 'not_going'",
+    )
+    .bind(event_id)
+    .bind(except)
+    .fetch_all(pool)
+    .await
+}
+
+/// Removes the fixture and what only it needed: who was asked, its chat
+/// thread, an unstarted scorecard, a cost nobody was billed for. Check
+/// [`delete_blocker`] first.
+pub async fn delete_event(pool: &PgPool, event_id: Uuid) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query("DELETE FROM events WHERE id = $1")
+        .bind(event_id)
+        .execute(pool)
+        .await?;
+    Ok(done.rows_affected() > 0)
 }
 
 pub async fn upsert_match_result(

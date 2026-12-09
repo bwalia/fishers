@@ -115,6 +115,31 @@ class FixtureDetailTest {
         advanceUntilIdle()
         assertEquals(emptyList<MatchAction>(), player.state.value.matchActions())
         assertFalse(player.state.value.canSelect)
+        assertFalse(player.state.value.canChangeStatus)
+    }
+
+    /** Whoever set a fixture up may call it off, as they may delete it — but not pick the side. */
+    @Test
+    fun `the player who set it up can call it off but not pick the side`() = runTest(dispatcher.scheduler) {
+        val creator = FixtureDetailViewModel(object : Fixture() {
+            override suspend fun event(id: String) = league.copy(canEdit = true)
+        }, "e1", "me")
+        creator.load()
+        advanceUntilIdle()
+        assertTrue(creator.state.value.canChangeStatus)
+        assertFalse(creator.state.value.canSelect)
+    }
+
+    /** A captain of this fixture's team picks its side, whatever their role in the club. */
+    @Test
+    fun `the server's word on the squad counts as well as the club role`() = runTest(dispatcher.scheduler) {
+        val teamCaptain = FixtureDetailViewModel(object : Fixture() {
+            override suspend fun event(id: String) = league.copy(canManageSquad = true)
+        }, "e1", "me")
+        teamCaptain.load()
+        advanceUntilIdle()
+        assertTrue(teamCaptain.state.value.canSelect)
+        assertTrue(teamCaptain.state.value.canChangeStatus)
     }
 
     // ---- reading it ----

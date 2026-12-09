@@ -121,6 +121,8 @@ struct FixturesListPane: View {
     @State private var scheduled: ScheduledSessions?
     @State private var opened: ScheduledSessions?
     @State private var error: String?
+    /// "Fixture deleted." after coming back from one that was.
+    @State private var notice: String?
     @AppStorage("fishers:fixtures-guide-dismissed") private var guideDismissed = false
 
     private var upcoming: [MyFixture] { fixtures ?? [] }
@@ -190,6 +192,14 @@ struct FixturesListPane: View {
 
             if let error {
                 Section { Text(error).foregroundStyle(FishersTheme.unavailable) }
+            }
+
+            if let notice {
+                Section {
+                    Label(notice, systemImage: "checkmark.circle.fill")
+                        .font(FishersTheme.subhead.weight(.semibold))
+                        .foregroundStyle(FishersTheme.available)
+                }
             }
 
             let clashing = FixtureList.clashes(upcoming)
@@ -273,8 +283,21 @@ struct FixturesListPane: View {
             if now == .past, past == nil { Task { await loadPast() } }
         }
         .refreshable {
+            notice = nil
             await load()
             if show == .past { await loadPast() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fixtureChanged)) { note in
+            // A deleted fixture goes now, not when the reload lands.
+            if note.userInfo?["deleted"] as? Bool == true, let id = note.object as? UUID {
+                fixtures?.removeAll { $0.eventId == id }
+                past?.removeAll { $0.eventId == id }
+                notice = t("fe.deleted")
+            }
+            Task {
+                await load()
+                if past != nil { await loadPast() }
+            }
         }
     }
 

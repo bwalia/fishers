@@ -2,6 +2,8 @@ package com.fishers.app.views.fixtures
 
 import com.fishers.app.views.components.ButtonLabel
 import com.fishers.app.views.components.ButtonRow
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,12 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -44,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -90,6 +96,17 @@ internal fun FixtureScreen(eventId: String, notice: String? = null) {
     // selection board shows what they changed.
     LaunchedEffect(Unit) { model.load() }
     var changingStatus by rememberSaveable { mutableStateOf(false) }
+    var confirmingDelete by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    // Deleted: back to wherever it was opened from — the fixture list, which
+    // reloads as it shows, so the fixture is gone from it. This page is gone
+    // with it, so a toast carries the news.
+    LaunchedEffect(state.deleted) {
+        if (state.deleted) {
+            Toast.makeText(context, t("fe.deleted"), Toast.LENGTH_LONG).show()
+            nav.pop()
+        }
+    }
 
     PushedScreen(
         title = state.event?.title ?: t("ev.event"),
@@ -147,12 +164,17 @@ internal fun FixtureScreen(eventId: String, notice: String? = null) {
                 // when there is nothing here for this person.
                 EventMoneySection(eventId, inSeries = (event.practice?.seriesCount ?: 0) > 1)
 
-                if (state.canSelect) {
+                if (state.canChangeStatus) {
                     CaptainTools(
                         event = event,
+                        canPickSide = state.canSelect,
                         onPickSide = { nav.push(SelectionBoardRoute(eventId)) },
                         onChangeStatus = { changingStatus = true },
                     )
+                }
+
+                if (state.canEdit) {
+                    EditAndDelete(state, onEdit = model::startEditing, onDelete = { confirmingDelete = true })
                 }
 
                 state.board?.let { SquadCard(it) }
@@ -182,6 +204,87 @@ internal fun FixtureScreen(eventId: String, notice: String? = null) {
             )
         }
     }
+
+    state.draft?.let { draft ->
+        // The club's grounds, and the one it is at even if they would not load.
+        val grounds = state.venues.orEmpty().let { list ->
+            val current = state.venue
+            if (current != null && list.none { it.id == current.id }) list + current else list
+        }
+        EditFixtureSheet(
+            draft = draft,
+            venues = grounds,
+            saving = state.isSaving,
+            error = state.editError,
+            onChange = model::updateDraft,
+            onSave = model::saveEdit,
+            onDismiss = model::cancelEditing,
+        )
+    }
+
+    if (confirmingDelete) {
+        DeleteDialog(
+            onDismiss = { confirmingDelete = false },
+            onDelete = {
+                confirmingDelete = false
+                model.delete()
+            },
+        )
+    }
+}
+
+/**
+ * For whoever set it up, a captain or the secretary: change it, or take it out
+ * of the diary. Delete is red and asks first.
+ */
+@Composable
+private fun EditAndDelete(state: FixtureDetailState, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val busy = state.isDeleting || state.isSaving
+    val edit = t("fe.edit")
+    val delete = if (state.isDeleting) t("fe.deleting") else t("fe.delete")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ButtonRow(labels = listOf(edit, delete), extra = 32.dp) { i, m ->
+            if (i == 0) {
+                OutlinedButton(onClick = onEdit, enabled = !busy, modifier = m.heightIn(min = 48.dp)) {
+                    Icon(Icons.Filled.Edit, contentDescription = null)
+                    ButtonLabel(edit, Modifier.padding(start = 8.dp))
+                }
+            } else {
+                val red = MaterialTheme.colorScheme.error
+                OutlinedButton(
+                    onClick = onDelete,
+                    enabled = !busy,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = red),
+                    border = BorderStroke(1.dp, if (busy) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else red),
+                    modifier = m.heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = null)
+                    ButtonLabel(delete, Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+        state.deleteError?.let { ErrorText(it) }
+    }
+}
+
+/** Deleting is for good, so it is asked once — and points at calling it off instead. */
+@Composable
+private fun DeleteDialog(onDismiss: () -> Unit, onDelete: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(t("fe.delete_title")) },
+        text = { Text(t("fe.delete_body")) },
+        confirmButton = {
+            TextButton(
+                onClick = onDelete,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(t("fe.delete_confirm")) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(t("fe.cancel")) }
+        },
+    )
 }
 
 @Composable
@@ -358,9 +461,9 @@ private fun MyPlaceCard(
 
 /** For whoever picks the side: pick it, or call the fixture off. */
 @Composable
-private fun CaptainTools(event: FishersEvent, onPickSide: () -> Unit, onChangeStatus: () -> Unit) {
+private fun CaptainTools(event: FishersEvent, canPickSide: Boolean, onPickSide: () -> Unit, onChangeStatus: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (event.hasSelection && !event.isOff && event.isUpcoming(Instant.now())) {
+        if (canPickSide && event.hasSelection && !event.isOff && event.isUpcoming(Instant.now())) {
             FilledTonalButton(onClick = onPickSide, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Icon(Icons.Filled.Groups, contentDescription = null)
                 Text(t("ev.pick_the_squad"), Modifier.padding(start = 8.dp))

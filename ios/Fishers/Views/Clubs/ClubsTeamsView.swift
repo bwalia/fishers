@@ -744,6 +744,10 @@ struct ClubDetailView: View {
             }
         }
         .refreshable { await load() }
+        // A fixture edited or deleted from its own screen.
+        .onReceive(NotificationCenter.default.publisher(for: .fixtureChanged)) { _ in
+            Task { await load() }
+        }
         .sheet(isPresented: $showWelcome) {
             ClubWelcomeSheet(clubName: club.name) {
                 showWelcome = false

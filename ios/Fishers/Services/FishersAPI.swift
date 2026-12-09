@@ -1067,6 +1067,17 @@ enum FishersAPI {
         try await NetworkService.shared.request("GET", path: "/events/\(id.uuidString)")
     }
 
+    /// Only what changed is sent; the answer is the fixture as it now stands.
+    static func updateEvent(id: UUID, _ body: UpdateEventBody) async throws -> Event {
+        try await NetworkService.shared.request("PATCH", path: "/events/\(id.uuidString)", body: body)
+    }
+
+    /// 409 with a sentence for a fixture with money or a scorecard on it —
+    /// that one is called off instead.
+    static func deleteEvent(id: UUID) async throws {
+        try await NetworkService.shared.requestVoid("DELETE", path: "/events/\(id.uuidString)")
+    }
+
     // MARK: Fixtures
 
     static func myFixtures(from: Date, to: Date) async throws -> [MyFixture] {
@@ -1446,6 +1457,46 @@ struct CreateEventBody: Codable {
     var cost_mode: String? = nil
     var cost_amount_cents: Int? = nil
     var cost_note: String? = nil
+}
+
+/// `PATCH /events/{id}`: each field nil is "leave it alone". The ground is
+/// one level deeper — `.some(nil)` is "not decided yet", sent as an explicit
+/// null, which is not the same as leaving the key out.
+struct UpdateEventBody: Encodable, Equatable {
+    var title: String?
+    var startAt: Date?
+    var endAt: Date?
+    var venueId: UUID??
+
+    var isEmpty: Bool { self == UpdateEventBody() }
+
+    /// What the form changed from the fixture as it was.
+    static func changes(from event: Event, title: String, start: Date, end: Date, venueId: UUID?) -> UpdateEventBody {
+        var body = UpdateEventBody()
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if title != event.title { body.title = title }
+        if start != event.startAt { body.startAt = start }
+        if end != event.endAt { body.endAt = end }
+        if venueId != event.venueId { body.venueId = .some(venueId) }
+        return body
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encodeIfPresent(title, forKey: .title)
+        try c.encodeIfPresent(startAt, forKey: .startAt)
+        try c.encodeIfPresent(endAt, forKey: .endAt)
+        // encodeIfPresent would drop the inner nil and the ground would never
+        // clear.
+        if let venueId { try c.encode(venueId, forKey: .venueId) }
+    }
+
+    private enum Keys: String, CodingKey {
+        case title
+        case startAt = "start_at"
+        case endAt = "end_at"
+        case venueId = "venue_id"
+    }
 }
 
 struct PaymentIntentDTO: Codable {

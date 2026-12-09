@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.ZoneId
 
 /** How far the scorebook on a fixture has got. */
 sealed interface MatchOnFixture {
@@ -83,9 +84,31 @@ data class FixtureDetailState(
     val error: String? = null,
     /** Something went right — shown quietly. */
     val message: String? = null,
+    /** The hosting club's grounds, once asked for: what the edit form offers. */
+    val venues: List<Venue>? = null,
+    /** The edit form, while it is open. */
+    val draft: FixtureDraft? = null,
+    val isSaving: Boolean = false,
+    /** Why a save failed, said in the form beside the button that sent it. */
+    val editError: String? = null,
+    val isDeleting: Boolean = false,
+    /** Why a delete failed, said beside the button — "players have been billed…". */
+    val deleteError: String? = null,
+    /** Gone from the server: the page closes. */
+    val deleted: Boolean = false,
 ) {
     /** Captains and secretaries: pick the side, call it off. */
-    val canSelect: Boolean get() = role?.canSelect == true
+    /**
+     * Picks the side: a selector in the club, or a captain of this fixture's
+     * team, which the club role alone does not show.
+     */
+    val canSelect: Boolean get() = role?.canSelect == true || event?.canManageSquad == true
+
+    /** Postpones or calls it off: whoever picks the side, and whoever may edit it. */
+    val canChangeStatus: Boolean get() = canSelect || canEdit
+
+    /** Whoever set it up, a captain, the secretary — as the server says. */
+    val canEdit: Boolean get() = event?.canEdit == true
 
     /** Only a game of cricket has a match card: nets and training have no scorebook. */
     val hasMatchCard: Boolean get() = event?.isCricketMatch == true
@@ -118,10 +141,15 @@ class FixtureDetailViewModel(
     private val eventId: String,
     /** Who is reading, to find their own answer and their own place in the side. */
     private val meId: String?,
+    /** The edit form's clock. */
+    private val zone: ZoneId = ZoneId.systemDefault(),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(FixtureDetailState())
     val state: StateFlow<FixtureDetailState> = _state.asStateFlow()
+
+    /** What the edit form opened with, which a save is compared against. */
+    private var editingFrom: FixtureDraft? = null
 
     fun load() {
         viewModelScope.launch {
@@ -140,19 +168,17 @@ class FixtureDetailViewModel(
         val board = async {
             if (event.hasSelection) runCatching { api.selectionBoard(eventId) }.getOrNull() else null
         }
-        val venue = async {
-            event.venueId?.let { id ->
-                runCatching { api.venues(event.clubId) }.getOrNull()?.firstOrNull { it.id == id }
-            }
-        }
+        val venues = async { event.venueId?.let { runCatching { api.venues(event.clubId) }.getOrNull() } }
         val match = async { if (event.isCricketMatch) loadMatch() else MatchOnFixture.Unknown }
         val motm = async { runCatching { api.motm(eventId) }.getOrNull() }
 
         val people = attendees.await()
         val theBoard = board.await()
+        val grounds = venues.await()
         _state.value = _state.value.copy(
             event = event,
-            venue = venue.await(),
+            venue = grounds?.firstOrNull { it.id == event.venueId },
+            venues = grounds ?: _state.value.venues,
             attendees = people.orEmpty().sortedWith(ATTENDEE_ORDER),
             // The attendee list carries everybody's answer, yours included;
             // the board carries it too, for somebody who cannot see the list.
@@ -252,6 +278,97 @@ class FixtureDetailViewModel(
                 }
                 .onFailure {
                     _state.value = _state.value.copy(isChangingStatus = false, error = fixtureError(it))
+                }
+        }
+    }
+
+    // ---- editing and deleting, for whoever the server says may ----
+
+    /** Open the edit form on the fixture as it is, and fetch the club's grounds if they are not here yet. */
+    fun startEditing() {
+        val s = _state.value
+        val event = s.event ?: return
+        if (!s.canEdit || s.isDeleting) return
+        val draft = FixtureDraft.of(event, zone)
+        editingFrom = draft
+        _state.value = s.copy(draft = draft, editError = null, message = null)
+        if (s.venues == null) {
+            viewModelScope.launch {
+                // Not knowing the grounds leaves "not decided yet" and the
+                // current one; asked again the next time the form opens.
+                runCatching { api.venues(event.clubId) }.onSuccess {
+                    _state.value = _state.value.copy(venues = it)
+                }
+            }
+        }
+    }
+
+    fun updateDraft(draft: FixtureDraft) {
+        if (_state.value.draft == null || _state.value.isSaving) return
+        _state.value = _state.value.copy(draft = draft, editError = null)
+    }
+
+    fun cancelEditing() {
+        if (_state.value.isSaving) return
+        _state.value = _state.value.copy(draft = null, editError = null)
+    }
+
+    /**
+     * Send what changed, and only that: a new name is not news, a new time or
+     * ground is, and the server tells everybody coming about those. A form
+     * saved unchanged just closes.
+     */
+    fun saveEdit() {
+        val s = _state.value
+        val draft = s.draft ?: return
+        val from = editingFrom ?: return
+        if (s.isSaving || !draft.isValid) return
+        val edit = FixtureEdit.between(from, draft, zone)
+        if (edit.isEmpty) {
+            _state.value = s.copy(draft = null, editError = null)
+            return
+        }
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isSaving = true, editError = null, error = null, message = null)
+            runCatching { api.updateEvent(eventId, edit.toJson()) }
+                .onSuccess { event ->
+                    val now = _state.value
+                    _state.value = now.copy(
+                        event = event,
+                        venue = event.venueId?.let { id ->
+                            now.venues?.firstOrNull { it.id == id } ?: now.venue?.takeIf { it.id == id }
+                        },
+                        draft = null,
+                        isSaving = false,
+                        message = t("fe.saved"),
+                    )
+                }
+                .onFailure {
+                    _state.value = _state.value.copy(
+                        isSaving = false,
+                        editError = fixtureChangeError(it, t("fe.could_not_save")),
+                    )
+                }
+        }
+    }
+
+    /**
+     * Take it out of the diary. The server refuses, in words, once money or a
+     * scorecard hangs off it — those are called off instead — and those words
+     * are what is shown. On success [FixtureDetailState.deleted] closes the page.
+     */
+    fun delete() {
+        val s = _state.value
+        if (!s.canEdit || s.isDeleting || s.deleted || s.isSaving) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isDeleting = true, deleteError = null, error = null, message = null)
+            runCatching { api.deleteEvent(eventId) }
+                .onSuccess { _state.value = _state.value.copy(isDeleting = false, deleted = true) }
+                .onFailure {
+                    _state.value = _state.value.copy(
+                        isDeleting = false,
+                        deleteError = fixtureChangeError(it, t("fe.could_not_delete")),
+                    )
                 }
         }
     }

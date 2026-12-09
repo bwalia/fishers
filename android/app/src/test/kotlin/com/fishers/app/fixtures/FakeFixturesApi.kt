@@ -4,6 +4,7 @@ import com.fishers.app.clubs.Club
 import com.fishers.app.clubs.Team
 import com.fishers.app.motm.MotmPollView
 import com.fishers.app.net.FixturesApi
+import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.HttpException
@@ -16,6 +17,8 @@ import retrofit2.Response
 open class FakeFixturesApi : FixturesApi {
     override suspend fun myFixtures(from: String?, to: String?): List<MyFixture> = error("myFixtures not expected")
     override suspend fun event(id: String): FishersEvent = error("event not expected")
+    override suspend fun updateEvent(id: String, body: JsonObject): FishersEvent = error("updateEvent not expected")
+    override suspend fun deleteEvent(id: String): Unit = error("deleteEvent not expected")
     override suspend fun createEvent(body: CreateEventBody): FishersEvent = error("createEvent not expected")
     override suspend fun rsvp(id: String, body: RsvpRequest): Unit = error("rsvp not expected")
     override suspend fun attendees(id: String): List<Attendee> = error("attendees not expected")
