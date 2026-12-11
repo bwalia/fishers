@@ -1,0 +1,273 @@
+//! A club's own Stripe account (Stripe Connect, Standard accounts).
+//!
+//! The club signs up or signs in on Stripe's page, never ours. We are given an
+//! account id (`acct_…`) and nothing else: no keys, no passwords, no bank
+//! details. Charges are then opened *on* that account (see
+//! [`crate::CheckoutFor::on_account`]), so the club is the merchant of record
+//! and the money is the club's from the first second.
+//!
+//! Standard rather than Express because the club owns the whole relationship:
+//! refunds, disputes and payouts are theirs to run in their own dashboard, and
+//! Gully Cricket never holds money that belongs to somebody else.
+
+use serde_json::Value;
+use tracing::{info, warn};
+use uuid::Uuid;
+
+use crate::{stripe_error, StripeClient, STRIPE_TIMEOUT_SECS};
+
+const ACCOUNTS_URL: &str = "/v1/accounts";
+const ACCOUNT_LINKS_URL: &str = "/v1/account_links";
+
+/// What Stripe says about a connected account, cut down to what a committee
+/// needs to see.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectedAccount {
+    pub id: String,
+    /// The name the account goes by on Stripe, so the committee can see whose
+    /// account the money is going to.
+    pub name: Option<String>,
+    /// Stripe will take a card on it. False until Stripe has what it needs.
+    pub charges_enabled: bool,
+    /// The club has been through Stripe's form, whether or not Stripe has
+    /// finished checking it.
+    pub details_submitted: bool,
+}
+
+/// A change to a connected account that arrives by webhook.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectedAccountChange {
+    /// `account.updated`: new flags or a new name.
+    Updated(ConnectedAccount),
+    /// `account.application.deauthorized`: the club took our access away from
+    /// Stripe's side. Nothing more may be charged on it.
+    Deauthorized { account: String },
+}
+
+impl ConnectedAccount {
+    /// Read from a Stripe account object, as the API and `account.updated`
+    /// both send it.
+    pub fn from_stripe(v: &Value) -> Option<Self> {
+        let id = v.get("id")?.as_str()?.to_string();
+        if !id.starts_with("acct_") {
+            return None;
+        }
+        let name = v
+            .pointer("/settings/dashboard/display_name")
+            .and_then(Value::as_str)
+            .or_else(|| v.pointer("/business_profile/name").and_then(Value::as_str))
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(str::to_string);
+        Some(Self {
+            id,
+            name,
+            charges_enabled: v
+                .get("charges_enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            details_submitted: v
+                .get("details_submitted")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        })
+    }
+}
+
+/// Read a connected-account change out of a whole webhook event, or `None` if
+/// the event is about something else.
+pub fn account_change(event: &Value) -> Option<ConnectedAccountChange> {
+    match event.get("type")?.as_str()? {
+        "account.updated" => ConnectedAccount::from_stripe(event.pointer("/data/object")?)
+            .map(ConnectedAccountChange::Updated),
+        "account.application.deauthorized" => {
+            // The object is the application; the account is on the event.
+            let account = event.get("account")?.as_str()?;
+            account
+                .starts_with("acct_")
+                .then(|| ConnectedAccountChange::Deauthorized {
+                    account: account.to_string(),
+                })
+        }
+        _ => None,
+    }
+}
+
+impl StripeClient {
+    async fn connect_call(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        form: &[(&str, &str)],
+        idempotency: Option<String>,
+    ) -> anyhow::Result<Value> {
+        let Some(key) = self.secret_key.as_deref() else {
+            anyhow::bail!("card payments are not switched on here");
+        };
+        let mut request = self
+            .http
+            .request(method.clone(), self.url(path))
+            .bearer_auth(key)
+            .timeout(std::time::Duration::from_secs(STRIPE_TIMEOUT_SECS));
+        if let Some(k) = idempotency {
+            request = request.header("Idempotency-Key", k);
+        }
+        request = if method == reqwest::Method::GET {
+            request.query(form)
+        } else {
+            request.form(form)
+        };
+        let response = request.send().await?;
+        let status = response.status();
+        let body = response.text().await?;
+        if !status.is_success() {
+            warn!(%status, path, "Stripe refused a Connect request");
+            anyhow::bail!("Stripe refused ({status}): {}", stripe_error(&body));
+        }
+        Ok(serde_json::from_str(&body)?)
+    }
+
+    /// Open a Standard account for a club. The club fills it in on Stripe's
+    /// page afterwards; all we send is enough for Stripe to label it.
+    ///
+    /// The idempotency key is the club and the person connecting, so a double
+    /// click is one account, not two.
+    pub async fn create_connected_account(
+        &self,
+        club_id: Uuid,
+        by: Uuid,
+        email: Option<&str>,
+    ) -> anyhow::Result<String> {
+        let club = club_id.to_string();
+        let mut form = vec![
+            ("type", "standard"),
+            ("metadata[fishers_club_id]", club.as_str()),
+        ];
+        if let Some(email) = email.filter(|e| e.contains('@')) {
+            form.push(("email", email));
+        }
+        let v = self
+            .connect_call(
+                reqwest::Method::POST,
+                ACCOUNTS_URL,
+                &form,
+                Some(format!("connect.{club_id}.{by}")),
+            )
+            .await?;
+        let id = v
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| id.starts_with("acct_"))
+            .ok_or_else(|| anyhow::anyhow!("Stripe returned no account id"))?;
+        info!(%club_id, account = id, "opened a Stripe account for a club");
+        Ok(id.to_string())
+    }
+
+    /// Stripe's own page for the club to fill in or finish its details. Links
+    /// last a few minutes and are single use, so one is made per click.
+    pub async fn onboarding_link(
+        &self,
+        account: &str,
+        refresh_url: &str,
+        return_url: &str,
+    ) -> anyhow::Result<String> {
+        let v = self
+            .connect_call(
+                reqwest::Method::POST,
+                ACCOUNT_LINKS_URL,
+                &[
+                    ("account", account),
+                    ("refresh_url", refresh_url),
+                    ("return_url", return_url),
+                    ("type", "account_onboarding"),
+                ],
+                None,
+            )
+            .await?;
+        v.get("url")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| anyhow::anyhow!("Stripe returned no onboarding link"))
+    }
+
+    /// The account as Stripe sees it now.
+    pub async fn connected_account(&self, account: &str) -> anyhow::Result<ConnectedAccount> {
+        let v = self
+            .connect_call(
+                reqwest::Method::GET,
+                &format!("{ACCOUNTS_URL}/{account}"),
+                &[],
+                None,
+            )
+            .await?;
+        ConnectedAccount::from_stripe(&v)
+            .ok_or_else(|| anyhow::anyhow!("Stripe returned no account"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_account_reads_its_name_and_flags() {
+        let a = ConnectedAccount::from_stripe(&json!({
+            "id": "acct_123",
+            "charges_enabled": true,
+            "details_submitted": true,
+            "settings": { "dashboard": { "display_name": "Southall CC" } },
+            "business_profile": { "name": "Ignored when the dashboard has one" }
+        }))
+        .unwrap();
+        assert_eq!(a.id, "acct_123");
+        assert_eq!(a.name.as_deref(), Some("Southall CC"));
+        assert!(a.charges_enabled && a.details_submitted);
+    }
+
+    #[test]
+    fn a_half_finished_account_cannot_take_cards() {
+        let a = ConnectedAccount::from_stripe(&json!({
+            "id": "acct_9",
+            "business_profile": { "name": "  " }
+        }))
+        .unwrap();
+        assert!(!a.charges_enabled);
+        assert!(!a.details_submitted);
+        assert_eq!(a.name, None);
+    }
+
+    #[test]
+    fn only_account_ids_are_accounts() {
+        assert_eq!(
+            ConnectedAccount::from_stripe(&json!({ "id": "cus_1" })),
+            None
+        );
+    }
+
+    #[test]
+    fn webhook_changes_are_read() {
+        let updated = account_change(&json!({
+            "type": "account.updated",
+            "account": "acct_1",
+            "data": { "object": { "id": "acct_1", "charges_enabled": false } }
+        }));
+        assert!(
+            matches!(updated, Some(ConnectedAccountChange::Updated(a)) if a.id == "acct_1" && !a.charges_enabled)
+        );
+
+        let gone = account_change(&json!({
+            "type": "account.application.deauthorized",
+            "account": "acct_2",
+            "data": { "object": { "id": "ca_123", "object": "application" } }
+        }));
+        assert_eq!(
+            gone,
+            Some(ConnectedAccountChange::Deauthorized {
+                account: "acct_2".into()
+            })
+        );
+
+        assert_eq!(account_change(&json!({ "type": "charge.succeeded" })), None);
+    }
+}

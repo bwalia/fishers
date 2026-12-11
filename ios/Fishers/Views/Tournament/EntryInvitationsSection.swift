@@ -74,11 +74,17 @@ struct EntryInvitationsSection: View {
             } footer: {
                 // Accepting is not entering when there is a fee, and saying
                 // otherwise would leave a club thinking its place was safe.
-                Text(
-                    invitations.contains(where: { ($0.entryFeeCents ?? 0) > 0 })
-                        ? tr("Accepting holds your place. Where there is an entry fee your side is in the draw once it is settled — pay it on the web, or the host will record it.")
-                        : tr("Accepting puts your side in the draw. Declining tells them now, while they can still find somebody else.")
-                )
+                if invitations.contains(where: { ($0.entryFeeCents ?? 0) > 0 }) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(tr("Accepting holds your place. Where there is an entry fee your side is in the draw once it is settled — pay it on the web, or the host will record it."))
+                        // Which website, by name: the app never takes the fee
+                        // itself and has no button for it, so the words have
+                        // to be enough to find the way there.
+                        Text(t("pay.on_website_body", vars: ["host": PaymentWebsite.host]))
+                    }
+                } else {
+                    Text(tr("Accepting puts your side in the draw. Declining tells them now, while they can still find somebody else."))
+                }
             }
         }
     }

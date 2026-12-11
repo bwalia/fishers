@@ -17,6 +17,7 @@ struct EventTicketsView: View {
     @State private var busy: String?
     @State private var note: String?
     @State private var error: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     private var myId: UUID? { KeychainStore.get("user_id").flatMap(UUID.init(uuidString:)) }
 
@@ -50,17 +51,13 @@ struct EventTicketsView: View {
                         if let names = mine.guestNames { LabeledContent(tr("Bringing"), value: names) }
                         LabeledContent(tr("To pay"), value: money(mine.amountCents))
                         LabeledContent(tr("Status"), value: mine.status.capitalized)
-                        if !mine.isPaid {
-                            Button {
-                                act("pay", "Payment opened — your club confirms it once it clears.") {
-                                    _ = try await FishersAPI.payTicket(mine.id)
-                                }
-                            } label: {
-                                Text(busy == "pay" ? tr("Opening…") : "Pay \(money(mine.amountCents))")
-                                    .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(busy != nil)
+                        // The app never takes payment, on either brand: a
+                        // ticket that costs money is paid on the website, and
+                        // this only says where. Plain text, no button and no
+                        // link, so nothing here opens a checkout. Once the
+                        // website has been paid the status above reads Paid.
+                        if !mine.isPaid && mine.amountCents > 0 {
+                            PayOnWebsiteNote()
                         }
                         Button(t("le.cancel_my_place"), role: .destructive) {
                             act("cancel", "Booking cancelled.") { _ = try await FishersAPI.cancelTicket(mine.id) }
@@ -161,6 +158,12 @@ struct EventTicketsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
+        // Paying happens in the browser, so coming back to the app is the
+        // moment a ticket may have just become paid. Asking again then shows
+        // Paid straight away instead of after a pull to refresh.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await load() } }
+        }
     }
 
     private func figure(_ label: String, _ value: String) -> some View {
@@ -209,4 +212,26 @@ struct EventTicketsView: View {
 
 extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+/// "Payment is on the website", where a Pay button used to be.
+///
+/// Both brands, every unpaid ticket or entry fee. Plain text by the owner's
+/// choice: no button, no link and nothing that opens a browser, because the
+/// app only ever reads whether something is paid. The host comes from the
+/// brand, so a Gully Cricket player is sent to gullycricket.app.
+struct PayOnWebsiteNote: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(t("pay.on_website_title"), systemImage: "globe")
+                .font(FishersTheme.subhead.weight(.semibold))
+            Text(t("pay.on_website_body", vars: ["host": PaymentWebsite.host]))
+                .font(FishersTheme.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("pay-on-website")
+    }
 }

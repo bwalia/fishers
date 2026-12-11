@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use chrono::Duration;
 use fishers_db::repos::{
     clubs as clubs_repo, events as events_repo, payments as payments_repo,
-    tournament as tournament_repo,
+    stripe_connect as connect_repo, tournament as tournament_repo,
 };
 use fishers_domain::tournament::{self, TournamentFormat};
 use fishers_domain::{
@@ -297,6 +297,8 @@ async fn invitation(
         // side is not in the draw and not in the table.
         "confirmed": !owes && view.status == EntryStatus::ACCEPTED,
         "owes_entry_fee": owes,
+        // Whether the website shows a card button: the host club is paid.
+        "cards_enabled": club_takes_cards(&state, view.host_club_id).await?,
     })))
 }
 
@@ -509,13 +511,24 @@ async fn pay_entry(
             "accept the invitation before paying the entry fee",
         ));
     }
+    let origin = website_origin(body.return_to.as_deref())?;
+    // The host club is the one being paid, into its own Stripe account.
+    let host = block_club(&state, entrant.block_id).await?;
+    let account = card_account(&state, host).await?;
 
-    // Reused while it is still for the right amount, so a second tap reaches
-    // Stripe with the same idempotency key and gets the same intent back.
+    // Reused while it is still for the right amount on the same account, so a
+    // second tap reaches Stripe with the same idempotency key and gets the
+    // same session back.
     let payment = match payments_repo::pending_for_entrant(&state.pool, id).await? {
-        Some(open) if open.amount_cents == fee => open,
+        Some(open)
+            if open.amount_cents == fee
+                && same_account(&state, open.id, account.as_deref()).await? =>
+        {
+            open
+        }
         _ => payments_repo::create_pending_entry(&state.pool, auth.user_id, id, fee, "GBP").await?,
     };
+    connect_repo::set_payment_account(&state.pool, payment.id, account.as_deref()).await?;
 
     let request = fishers_domain::CreatePaymentIntentRequest {
         event_id: None,
@@ -524,11 +537,7 @@ async fn pay_entry(
         currency: Some("GBP".into()),
     };
     let settings = tournament_repo::block_settings(&state.pool, entrant.block_id).await?;
-    let back = format!(
-        "{}/tournaments/invite/{}",
-        return_origin(body.return_to.as_deref()),
-        entrant.id
-    );
+    let back = format!("{origin}/tournaments/invite/{}", entrant.id);
     let session = state
         .stripe
         .create_checkout_session(
@@ -538,6 +547,7 @@ async fn pay_entry(
                 name: &format!("{} — entry fee", settings.name),
                 success_url: &format!("{back}?paid=1"),
                 cancel_url: &back,
+                on_account: account.as_deref(),
             },
         )
         .await
@@ -614,11 +624,65 @@ fn pick_return_origin(requested: Option<&str>, allowed: &[&str], fallback: &str)
     }
 }
 
-fn return_origin(requested: Option<&str>) -> String {
+pub(crate) fn return_origin(requested: Option<&str>) -> String {
     let fallback = super::scoreboard_share::public_web_base();
     let configured = std::env::var("CORS_ALLOWED_ORIGINS").unwrap_or_default();
     let allowed: Vec<&str> = configured.split(',').collect();
     pick_return_origin(requested, &allowed, &fallback)
+}
+
+/// Payments are made on the website only, never in the apps (owner decision;
+/// `docs/STRIPE_CARD_PAYMENTS_PLAN.md` rule 1). The website always says which
+/// origin it is on; a request that doesn't is not the website, and is told
+/// where to pay instead of being handed a checkout page.
+fn website_origin(requested: Option<&str>) -> ApiResult<String> {
+    if requested.map(str::trim).is_none_or(str::is_empty) {
+        return Err(ApiError::conflict(format!(
+            "Payments are made on the website. Go to {} to pay.",
+            super::scoreboard_share::public_web_base()
+        ))
+        .with_code("pay_on_website"));
+    }
+    Ok(return_origin(requested))
+}
+
+/// The club's Stripe account to charge on.
+///
+/// `Ok(None)` only where this server has no Stripe key at all — local
+/// development and CI, where the checkout is a stub and nothing is charged.
+/// Anywhere that takes real cards, a club that has not connected its own
+/// account takes none: the money is never held in ours (owner question Q1,
+/// option A).
+async fn card_account(state: &AppState, club_id: Uuid) -> ApiResult<Option<String>> {
+    if !state.stripe.is_configured() {
+        return Ok(None);
+    }
+    let club = connect_repo::for_club(&state.pool, club_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("club not found"))?;
+    club.chargeable_account().map(|a| Some(a.to_string())).ok_or_else(|| {
+        ApiError::conflict(
+            "This club doesn't take card payments yet. Pay the club by bank transfer or in person.",
+        )
+        .with_code("club_cards_off")
+    })
+}
+
+/// Whether a payment already open was opened on this same account.
+async fn same_account(state: &AppState, payment_id: Uuid, account: Option<&str>) -> ApiResult<bool> {
+    let recorded = connect_repo::account_of_payment(&state.pool, Some(payment_id), None).await?;
+    Ok(recorded.flatten().as_deref() == account)
+}
+
+/// Whether a member of `club_id` would see a card button: this server takes
+/// cards and the club's own account can be charged.
+async fn club_takes_cards(state: &AppState, club_id: Uuid) -> ApiResult<bool> {
+    if !state.stripe.is_configured() {
+        return Ok(false);
+    }
+    Ok(connect_repo::for_club(&state.pool, club_id)
+        .await?
+        .is_some_and(|c| c.chargeable_account().is_some()))
 }
 
 fn entry_link(token: &str) -> String {
@@ -898,6 +962,8 @@ async fn list_tickets(
         "summary": summary,
         "tickets": tickets,
         "can_see_everyone": member,
+        // Whether the website shows a card button for this club's events.
+        "cards_enabled": club_takes_cards(&state, event.club_id).await?,
     })))
 }
 
@@ -955,6 +1021,9 @@ async fn pay_ticket(
         return Err(ApiError::bad_request("this event is free — nothing to pay"));
     }
 
+    let origin = website_origin(body.return_to.as_deref())?;
+    let account = card_account(&state, event.club_id).await?;
+
     let request = fishers_domain::CreatePaymentIntentRequest {
         event_id: Some(ticket.event_id),
         order_id: None,
@@ -976,18 +1045,20 @@ async fn pay_ticket(
     )
     .await?
     {
-        Some(open) if open.amount_cents == ticket.amount_cents => open,
+        Some(open)
+            if open.amount_cents == ticket.amount_cents
+                && same_account(&state, open.id, account.as_deref()).await? =>
+        {
+            open
+        }
         _ => payments_repo::create_pending(&state.pool, auth.user_id, &request, None).await?,
     };
+    connect_repo::set_payment_account(&state.pool, payment.id, account.as_deref()).await?;
 
     // Stripe's own page, not a form of ours: they own the card fields, the
     // wallets, the 3-D Secure step and the receipt, and card details never
     // reach a Fishers origin.
-    let back = format!(
-        "{}/events/{}/tickets",
-        return_origin(body.return_to.as_deref()),
-        ticket.event_id
-    );
+    let back = format!("{origin}/events/{}/tickets", ticket.event_id);
     let session = state
         .stripe
         .create_checkout_session(
@@ -997,6 +1068,7 @@ async fn pay_ticket(
                 name: &format!("{} — ticket", event.title),
                 success_url: &format!("{back}?paid=1"),
                 cancel_url: &back,
+                on_account: account.as_deref(),
             },
         )
         .await

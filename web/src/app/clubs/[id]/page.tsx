@@ -206,6 +206,20 @@ export default function ClubPage({ params }: { params: Promise<{ id: string }> }
         </div>
       )}
 
+      {/* Card payments go into the club's own Stripe account. Anyone in the
+          club can see whether it takes cards; the secretary connects it. */}
+      {isSecretary && (
+        <div className="panel instant-start" data-testid="card-payments-link">
+          <div>
+            <h2>{t("stripe.title")}</h2>
+            <p className="muted">{t("cardpay.club_page_blurb")}</p>
+          </div>
+          <Link className="btn" href={`/clubs/${id}/card-payments`}>
+            {t("cardpay.open")}
+          </Link>
+        </div>
+      )}
+
       {isSecretary && (
         <ClubSetup
           clubId={id}

@@ -36,6 +36,7 @@ const MORE: { href: string; label: Key; icon: IconName }[] = [
   { href: "/notifications", label: "nav.notifications", icon: "inbox" },
   { href: "/stats", label: "nav.stats", icon: "chart" },
   { href: "/tournaments", label: "nav.tournaments", icon: "trophy" },
+  { href: "/tickets", label: "nav.my_tickets", icon: "check" },
   { href: "/shop", label: "nav.shop", icon: "shop" },
   { href: "/hire", label: "nav.hire", icon: "pin" },
 ];

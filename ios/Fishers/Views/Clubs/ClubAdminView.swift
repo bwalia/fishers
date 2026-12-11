@@ -16,6 +16,9 @@ struct ClubAdminView: View {
     /// Nil until it loads, and for good on an API from before plans: the
     /// section is only ever extra, so any failure just leaves it out.
     @State private var plan: ClubPlan?
+    /// The same rule for card payments: nil on a server from before Stripe
+    /// Connect (a 404) or on any failure, and then the row is not there.
+    @State private var stripe: ClubStripeStatus?
 
     enum Tab: String, CaseIterable, Identifiable {
         case roster = "Members"
@@ -59,7 +62,7 @@ struct ClubAdminView: View {
                 canInvite: role?.permissions.contains("invite_to_club") ?? false,
                 startAdding: startAdding
             )
-            case .settings: PolicyForm(store: store, canManage: isSecretary, plan: plan)
+            case .settings: PolicyForm(store: store, canManage: isSecretary, plan: plan, stripe: stripe)
             case .fees: FeesList(store: store, canChase: role?.isCaptain ?? false)
             case .payments: ClubPaymentsView(store: money)
             }
@@ -69,6 +72,7 @@ struct ClubAdminView: View {
         .task { await store.load() }
         .task { await money.load() }
         .task { plan = try? await FishersAPI.clubPlan(clubId: club.id) }
+        .task { stripe = try? await FishersAPI.clubStripe(clubId: club.id) }
         .refreshable { await store.load() }
         .alert(tr("Something went wrong"), isPresented: store.errorBinding) {
             Button(t("rest.ok"), role: .cancel) { store.errorMessage = nil }
@@ -454,6 +458,7 @@ private struct PolicyForm: View {
     @ObservedObject var store: ClubAdminStore
     let canManage: Bool
     let plan: ClubPlan?
+    let stripe: ClubStripeStatus?
 
     var body: some View {
         Form {
@@ -468,6 +473,20 @@ private struct PolicyForm: View {
                     }
                 } header: {
                     Text(t("plan.title"))
+                }
+            }
+
+            // Status only, like the plan above. Connecting the club's Stripe
+            // account, and every payment it takes, happens on the website:
+            // the app never takes payment, so no button and no link.
+            if let stripe {
+                Section {
+                    Text(stripe.statusLine)
+                        .foregroundStyle(stripeColour(stripe.state))
+                } header: {
+                    Text(t("stripe.title"))
+                } footer: {
+                    Text(t("stripe.manage_on_web", vars: ["host": PaymentWebsite.host]))
                 }
             }
 
@@ -524,6 +543,17 @@ private struct PolicyForm: View {
             }
         }
         .disabled(!canManage || store.isSaving)
+    }
+
+    /// The website's green, amber and grey, in the app's own palette: pitch
+    /// for connected, the "maybe" amber for a job left to finish, and plain
+    /// secondary for nothing set up. The words always say it too.
+    private func stripeColour(_ state: ClubStripeStatus.State) -> Color {
+        switch state {
+        case .connected: return FishersTheme.pitch
+        case .needsDetails: return FishersTheme.maybe
+        case .notConnected: return .secondary
+        }
     }
 
     private var autonomy: Binding<SelectionAutonomy> {

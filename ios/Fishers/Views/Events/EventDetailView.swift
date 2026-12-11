@@ -64,10 +64,11 @@ struct EventDetailView: View {
                         Text(t("np.are_you_coming")).font(FishersTheme.headline)
                     }
                     rsvpRow
+                    // The old card button that sat here (a payment intent)
+                    // is gone: the app never takes payment. Match fees go
+                    // through the money section's bank transfers, tickets
+                    // through the Tickets screen below.
                     EventMoneySection(store: money, event: event, openWhoCame: openWhoCame)
-                    // The card payment from before bank transfers, kept for
-                    // events the new money section has nothing to say about.
-                    if !money.ownsPayment { paymentRow(event) }
                     // A dinner or quiz night sells places rather than asking
                     // who is available.
                     if event.ticketPriceCents != nil || event.eventSubtype == "social" {
@@ -436,30 +437,6 @@ struct EventDetailView: View {
             }
         }
         .buttonStyle(.bordered)
-    }
-
-    private func paymentRow(_ event: Event) -> some View {
-        Group {
-            if let fee = event.feeAmountCents, fee > 0 {
-                Button {
-                    Task {
-                        do {
-                            let intent = try await FishersAPI.paymentIntent(eventId: eventId, amountCents: fee)
-                            message = t("rest.payment_ready")
-                        } catch {
-                            message = error.localizedDescription
-                        }
-                    }
-                } label: {
-                    Label(t("ev.pay_amount", vars: ["amount": String(format: "£%.2f", Double(fee) / 100)]), systemImage: "creditcard")
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(FishersTheme.accent)
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-            }
-        }
     }
 
     private var attendeesSection: some View {

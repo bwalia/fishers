@@ -403,3 +403,85 @@ struct ClubPlan: Decodable {
         ))
     }
 }
+
+// MARK: - Card payments (Stripe Connect)
+
+/// `GET /clubs/{id}/stripe`, cut down to what the app shows: whether the
+/// club's own Stripe account is connected. Read only. Players pay and
+/// secretaries connect on the website, never in the app, so there is no
+/// Connect or Disconnect here and nothing that opens Stripe.
+///
+/// Decoded leniently: every field has a default, so a server that adds or
+/// drops one still gives a row rather than no row. An unknown `state` reads
+/// as not connected, which is the cautious thing to tell a secretary.
+struct ClubStripeStatus: Decodable, Equatable {
+    enum State: String {
+        case notConnected = "not_connected"
+        case needsDetails = "needs_details"
+        case connected
+    }
+
+    let state: State
+    let accountName: String?
+    /// Kept as the server's text: the app never shows the date, and a date
+    /// that fails to parse should not cost the whole row.
+    let connectedAt: String?
+    let cardsEnabled: Bool
+    let platformCards: Bool
+    let canManage: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case state
+        case accountName = "account_name"
+        case connectedAt = "connected_at"
+        case cardsEnabled = "cards_enabled"
+        case platformCards = "platform_cards"
+        case canManage = "can_manage"
+    }
+
+    init(state: State, accountName: String? = nil, connectedAt: String? = nil,
+         cardsEnabled: Bool = false, platformCards: Bool = false, canManage: Bool = false) {
+        self.state = state
+        self.accountName = accountName
+        self.connectedAt = connectedAt
+        self.cardsEnabled = cardsEnabled
+        self.platformCards = platformCards
+        self.canManage = canManage
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let raw = (try? c.decodeIfPresent(String.self, forKey: .state)) ?? nil
+        state = raw.flatMap(State.init(rawValue:)) ?? .notConnected
+        accountName = ((try? c.decodeIfPresent(String.self, forKey: .accountName)) ?? nil)?
+            .trimmingCharacters(in: .whitespaces).nilIfEmpty
+        connectedAt = (try? c.decodeIfPresent(String.self, forKey: .connectedAt)) ?? nil
+        cardsEnabled = ((try? c.decodeIfPresent(Bool.self, forKey: .cardsEnabled)) ?? nil) ?? false
+        platformCards = ((try? c.decodeIfPresent(Bool.self, forKey: .platformCards)) ?? nil) ?? false
+        canManage = ((try? c.decodeIfPresent(Bool.self, forKey: .canManage)) ?? nil) ?? false
+    }
+
+    /// The one line the secretary reads. Connected without a name from
+    /// Stripe still says connected, just without naming the account.
+    var statusLine: String {
+        switch state {
+        case .connected:
+            if let accountName {
+                return t("stripe.connected", vars: ["name": accountName])
+            }
+            return t("stripe.connected_unnamed")
+        case .needsDetails:
+            return t("stripe.needs_details")
+        case .notConnected:
+            return t("stripe.not_connected")
+        }
+    }
+}
+
+/// Where this brand's players pay and secretaries manage card payments:
+/// `gullycricket.app` or `fishers.cloud`, from the brand file rather than a
+/// literal, so the Gully Cricket build never sends anyone to Fishers. The bare
+/// domain, because it is read rather than tapped.
+enum PaymentWebsite {
+    static var host: String { Brand.domain }
+}

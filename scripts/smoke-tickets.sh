@@ -117,10 +117,18 @@ check("but the last single place is free", status, 200)
 
 # --- Cancelling gives the place back ---------------------------------------
 
+# Payments are made on the website only. An app asks without saying which
+# website origin it is on, and is told to pay on the website instead of being
+# handed a checkout page.
+status, refused = call("POST", f"/tickets/{ticket['id']}/pay", {}, member)
+check("a pay request that isn't from the website is refused", status, 409)
+check("and is told to pay on the website", (refused or {}).get("code"), "pay_on_website")
+
 # Paying opens a Stripe intent; the ticket only turns "paid" when the webhook
 # lands. Anything that tells a member they have paid before then leaves the
 # club chasing somebody who thinks they are square.
-status, intent = call("POST", f"/tickets/{ticket['id']}/pay", None, member)
+status, intent = call("POST", f"/tickets/{ticket['id']}/pay",
+                      {"return_to": "http://127.0.0.1:7311"}, member)
 check("paying opens a payment intent", status, 200)
 check("for the right amount", intent.get("amount_cents"), 3 * 3500)
 check("and the ticket is still reserved until it clears",

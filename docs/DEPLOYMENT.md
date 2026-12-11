@@ -375,6 +375,7 @@ would have been: restore it with the steps above (copy it into the Spilo pod,
 | `WSLPROXY_USER` / `WSLPROXY_PASSWORD` / `WSLPROXY_GATEWAY_URL` | edge vhost admin API |
 | `ANTHROPIC_API_KEY` | optional — chat assistant; absent means disabled |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | optional |
+| `STRIPE_CONNECT_WEBHOOK_SECRET` | optional — the connected-accounts webhook endpoint; needed before clubs take cards into their own Stripe |
 
 Use a **different** `FISHERS_JWT_SECRET` per ring if you use GitHub
 Environments. A shared signing key makes a token minted in int valid in prod.

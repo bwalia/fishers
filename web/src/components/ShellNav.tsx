@@ -50,6 +50,8 @@ const groups: { label: Key; icon: IconName; links: NavLink[] }[] = [
       // score a match yourself — one letter is not enough of a difference.
       { href: "/scores", label: "nav.world_scores", icon: "ball" },
       { href: "/tournaments", label: "nav.tournaments", icon: "trophy" },
+      // Where the apps send people to pay: they never take payment themselves.
+      { href: "/tickets", label: "nav.my_tickets", icon: "check" },
     ],
   },
   {
