@@ -26,13 +26,29 @@ const V2_ACCOUNTS_URL: &str = "/v2/core/accounts";
 /// v2 endpoints need a v2-capable version on every request.
 const V2_VERSION: &str = "2026-11-18.endive";
 
+/// The country a club's Stripe account is opened in when the deployment says
+/// nothing else. Clubs don't record a country, and every club so far is in
+/// the UK, paid in GBP.
+const DEFAULT_CONNECT_COUNTRY: &str = "gb";
+
+/// The country to open club accounts in: `STRIPE_CONNECT_COUNTRY` (a two-letter
+/// ISO code) when it is set to one, otherwise [`DEFAULT_CONNECT_COUNTRY`].
+fn connect_country() -> String {
+    std::env::var("STRIPE_CONNECT_COUNTRY")
+        .ok()
+        .map(|c| c.trim().to_ascii_lowercase())
+        .filter(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_alphabetic()))
+        .unwrap_or_else(|| DEFAULT_CONNECT_COUNTRY.to_string())
+}
+
 /// The body that opens a club's account with Accounts v2: the same thing a
 /// v1 Standard account was. The club gets Stripe's full dashboard, takes
 /// payments as the merchant, and Stripe (not us) collects its fees and carries
-/// its losses.
-fn v2_account_body(club_id: Uuid, email: Option<&str>) -> Value {
+/// its losses. v2 will not open an account without a country.
+fn v2_account_body(club_id: Uuid, email: Option<&str>, country: &str) -> Value {
     let mut body = serde_json::json!({
         "dashboard": "full",
+        "identity": { "country": country },
         "configuration": { "merchant": {} },
         "defaults": {
             "responsibilities": {
@@ -178,7 +194,7 @@ impl StripeClient {
             .header("Stripe-Version", V2_VERSION)
             .header("Idempotency-Key", format!("connect.v2.{club_id}.{by}"))
             .timeout(std::time::Duration::from_secs(STRIPE_TIMEOUT_SECS))
-            .json(&v2_account_body(club_id, email))
+            .json(&v2_account_body(club_id, email, &connect_country()))
             .send()
             .await?;
         let status = response.status();
@@ -274,16 +290,24 @@ mod tests {
     #[test]
     fn a_club_account_is_opened_like_a_standard_one() {
         let club = Uuid::nil();
-        let b = v2_account_body(club, Some("sec@club.test"));
+        let b = v2_account_body(club, Some("sec@club.test"), "gb");
         assert_eq!(b["dashboard"], "full");
+        // Stripe refuses a v2 account without one (400 identity.country).
+        assert_eq!(b["identity"]["country"], "gb");
         assert!(b["configuration"]["merchant"].is_object());
         assert_eq!(b["defaults"]["responsibilities"]["fees_collector"], "stripe");
         assert_eq!(b["defaults"]["responsibilities"]["losses_collector"], "stripe");
         assert_eq!(b["metadata"]["fishers_club_id"], club.to_string());
         assert_eq!(b["contact_email"], "sec@club.test");
 
-        let no_email = v2_account_body(club, Some("not an email"));
+        let no_email = v2_account_body(club, Some("not an email"), "gb");
         assert!(no_email.get("contact_email").is_none());
+    }
+
+    #[test]
+    fn club_accounts_open_in_the_uk_unless_told_otherwise() {
+        assert_eq!(DEFAULT_CONNECT_COUNTRY, "gb");
+        assert_eq!(connect_country().len(), 2);
     }
 
     #[test]
