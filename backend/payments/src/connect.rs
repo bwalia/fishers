@@ -18,6 +18,35 @@ use crate::{stripe_error, StripeClient, STRIPE_TIMEOUT_SECS};
 
 const ACCOUNTS_URL: &str = "/v1/accounts";
 const ACCOUNT_LINKS_URL: &str = "/v1/account_links";
+/// New Connect platforms may only open accounts through Accounts v2: Stripe
+/// refuses `POST /v1/accounts` for them, `type=standard` or `controller[...]`
+/// alike. The account it makes is still read, linked and webhooked through v1
+/// (it reports itself as `type: standard`), so only the opening moved.
+const V2_ACCOUNTS_URL: &str = "/v2/core/accounts";
+/// v2 endpoints need a v2-capable version on every request.
+const V2_VERSION: &str = "2026-11-18.endive";
+
+/// The body that opens a club's account with Accounts v2: the same thing a
+/// v1 Standard account was. The club gets Stripe's full dashboard, takes
+/// payments as the merchant, and Stripe (not us) collects its fees and carries
+/// its losses.
+fn v2_account_body(club_id: Uuid, email: Option<&str>) -> Value {
+    let mut body = serde_json::json!({
+        "dashboard": "full",
+        "configuration": { "merchant": {} },
+        "defaults": {
+            "responsibilities": {
+                "fees_collector": "stripe",
+                "losses_collector": "stripe"
+            }
+        },
+        "metadata": { "fishers_club_id": club_id.to_string() }
+    });
+    if let Some(email) = email.filter(|e| e.contains('@')) {
+        body["contact_email"] = Value::String(email.to_string());
+    }
+    body
+}
 
 /// What Stripe says about a connected account, cut down to what a committee
 /// needs to see.
@@ -127,7 +156,8 @@ impl StripeClient {
         Ok(serde_json::from_str(&body)?)
     }
 
-    /// Open a Standard account for a club. The club fills it in on Stripe's
+    /// Open a Standard-style account for a club (through Accounts v2, see
+    /// [`V2_ACCOUNTS_URL`]). The club fills it in on Stripe's
     /// page afterwards; all we send is enough for Stripe to label it.
     ///
     /// The idempotency key is the club and the person connecting, so a double
@@ -138,22 +168,26 @@ impl StripeClient {
         by: Uuid,
         email: Option<&str>,
     ) -> anyhow::Result<String> {
-        let club = club_id.to_string();
-        let mut form = vec![
-            ("type", "standard"),
-            ("metadata[fishers_club_id]", club.as_str()),
-        ];
-        if let Some(email) = email.filter(|e| e.contains('@')) {
-            form.push(("email", email));
-        }
-        let v = self
-            .connect_call(
-                reqwest::Method::POST,
-                ACCOUNTS_URL,
-                &form,
-                Some(format!("connect.{club_id}.{by}")),
-            )
+        let Some(key) = self.secret_key.as_deref() else {
+            anyhow::bail!("card payments are not switched on here");
+        };
+        let response = self
+            .http
+            .post(self.url(V2_ACCOUNTS_URL))
+            .bearer_auth(key)
+            .header("Stripe-Version", V2_VERSION)
+            .header("Idempotency-Key", format!("connect.v2.{club_id}.{by}"))
+            .timeout(std::time::Duration::from_secs(STRIPE_TIMEOUT_SECS))
+            .json(&v2_account_body(club_id, email))
+            .send()
             .await?;
+        let status = response.status();
+        let body = response.text().await?;
+        if !status.is_success() {
+            warn!(%status, path = V2_ACCOUNTS_URL, "Stripe refused a Connect request");
+            anyhow::bail!("Stripe refused ({status}): {}", stripe_error(&body));
+        }
+        let v: Value = serde_json::from_str(&body)?;
         let id = v
             .get("id")
             .and_then(Value::as_str)
@@ -235,6 +269,21 @@ mod tests {
         assert!(!a.charges_enabled);
         assert!(!a.details_submitted);
         assert_eq!(a.name, None);
+    }
+
+    #[test]
+    fn a_club_account_is_opened_like_a_standard_one() {
+        let club = Uuid::nil();
+        let b = v2_account_body(club, Some("sec@club.test"));
+        assert_eq!(b["dashboard"], "full");
+        assert!(b["configuration"]["merchant"].is_object());
+        assert_eq!(b["defaults"]["responsibilities"]["fees_collector"], "stripe");
+        assert_eq!(b["defaults"]["responsibilities"]["losses_collector"], "stripe");
+        assert_eq!(b["metadata"]["fishers_club_id"], club.to_string());
+        assert_eq!(b["contact_email"], "sec@club.test");
+
+        let no_email = v2_account_body(club, Some("not an email"));
+        assert!(no_email.get("contact_email").is_none());
     }
 
     #[test]
