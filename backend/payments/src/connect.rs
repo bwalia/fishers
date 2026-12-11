@@ -44,12 +44,18 @@ fn connect_country() -> String {
 /// The body that opens a club's account with Accounts v2: the same thing a
 /// v1 Standard account was. The club gets Stripe's full dashboard, takes
 /// payments as the merchant, and Stripe (not us) collects its fees and carries
-/// its losses. v2 will not open an account without a country.
+/// its losses. v2 will not open an account without a country. This is the
+/// body Stripe's own Managed Risk example sends
+/// (docs.stripe.com/connect/risk-management/connected-accounts-with-managed-risk).
 fn v2_account_body(club_id: Uuid, email: Option<&str>, country: &str) -> Value {
     let mut body = serde_json::json!({
         "dashboard": "full",
         "identity": { "country": country },
-        "configuration": { "merchant": {} },
+        // Without asking for card payments the account can finish Stripe's
+        // form and still not take a card.
+        "configuration": {
+            "merchant": { "capabilities": { "card_payments": { "requested": true } } }
+        },
         "defaults": {
             "responsibilities": {
                 "fees_collector": "stripe",
@@ -294,7 +300,10 @@ mod tests {
         assert_eq!(b["dashboard"], "full");
         // Stripe refuses a v2 account without one (400 identity.country).
         assert_eq!(b["identity"]["country"], "gb");
-        assert!(b["configuration"]["merchant"].is_object());
+        assert_eq!(
+            b["configuration"]["merchant"]["capabilities"]["card_payments"]["requested"],
+            true
+        );
         assert_eq!(b["defaults"]["responsibilities"]["fees_collector"], "stripe");
         assert_eq!(b["defaults"]["responsibilities"]["losses_collector"], "stripe");
         assert_eq!(b["metadata"]["fishers_club_id"], club.to_string());
