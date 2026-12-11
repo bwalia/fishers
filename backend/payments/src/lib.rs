@@ -5,14 +5,15 @@
 //! CI run, and the only reason the stub still exists. Webhook *verification* is
 //! never stubbed: an unsigned webhook is how someone marks their own fee paid.
 //!
-//! **The platform account is the merchant of record here.** Money lands in the
-//! Fishers Stripe account, not the club's. Paying it on to clubs is Stripe
-//! Connect and a different shape: `destination` / `on_behalf_of` on the intent,
-//! a `connected_account_id` on the club, and an FCA position worth confirming
-//! before it is switched on. The call below is deliberately one function, so
-//! that change lands in one place.
+//! **A ticket or entry fee is charged on the club's own Stripe account.** A
+//! club connects a Standard account (see [`connect`]) and the checkout page is
+//! opened *on* it with the `Stripe-Account` header: a direct charge, the club
+//! the merchant of record, the money never in ours. The platform account is
+//! only the merchant for the Club plan.
 
+pub mod connect;
 mod setup;
+pub use connect::{ConnectedAccount, ConnectedAccountChange};
 pub use setup::{BillingKeys, PromoCode, PromoLength, StripeAccount, StripeSetup};
 
 use fishers_domain::{CreatePaymentIntentRequest, PaymentIntentResponse, PaymentStatus};
@@ -58,6 +59,16 @@ fn idempotency_key(payment_id: Uuid, purpose: Purpose) -> String {
     format!("{payment_id}.{}", purpose.as_str())
 }
 
+/// The checkout key, scoped by the account it is opened on as well. A club
+/// that reconnects a different Stripe account must not have a retry land on
+/// the session its old account opened.
+fn checkout_key(payment_id: Uuid, on_account: Option<&str>) -> String {
+    match on_account {
+        Some(account) => format!("{}.{account}", idempotency_key(payment_id, Purpose::Checkout)),
+        None => idempotency_key(payment_id, Purpose::Checkout),
+    }
+}
+
 /// Which endpoint a key belongs to. An enum rather than a string at the call
 /// site: a typo in one of two literals would mint a fresh key on every retry,
 /// and the whole point of the key is that a retry is not a second charge.
@@ -84,6 +95,10 @@ pub struct StripeClient {
     /// told at runtime rather than at build time.
     pub publishable_key: Option<String>,
     webhook_secret: Option<String>,
+    /// STRIPE_CONNECT_WEBHOOK_SECRET: the second endpoint, the one Stripe
+    /// sends connected accounts' events to. A ticket paid on a club's account
+    /// settles through this one, never the platform's.
+    connect_webhook_secret: Option<String>,
     /// The Club plan's prices (`price_…`), set up in Stripe. Not secrets; per
     /// ring, so they arrive from the vault with the keys.
     pub club_price_month: Option<String>,
@@ -125,6 +140,9 @@ impl StripeClient {
                 .ok()
                 .filter(|s| !s.is_empty()),
             webhook_secret,
+            connect_webhook_secret: std::env::var("STRIPE_CONNECT_WEBHOOK_SECRET")
+                .ok()
+                .filter(|s| !s.is_empty()),
             club_price_month: std::env::var("STRIPE_CLUB_PRICE_MONTH").ok().filter(|s| !s.is_empty()),
             club_price_year: std::env::var("STRIPE_CLUB_PRICE_YEAR").ok().filter(|s| !s.is_empty()),
             api_base: std::env::var("STRIPE_API_BASE").ok().filter(|s| !s.is_empty()),
@@ -139,6 +157,8 @@ impl StripeClient {
             secret_key: Some(b.secret_key),
             publishable_key: None,
             webhook_secret: b.webhook_secret,
+            // The Club plan has no connected accounts.
+            connect_webhook_secret: None,
             club_price_month: b.price_month,
             club_price_year: b.price_year,
             portal_configuration: b.portal_configuration,
@@ -396,15 +416,18 @@ impl StripeClient {
             ("payment_intent_data[metadata][fishers_payment_id]", reference.as_str()),
         ];
 
-        let response = self
+        let mut request = self
             .http
             .post(self.url(CHECKOUT_SESSIONS_URL))
             .bearer_auth(key)
-            .header("Idempotency-Key", idempotency_key(payment_id, Purpose::Checkout))
-            .timeout(std::time::Duration::from_secs(STRIPE_TIMEOUT_SECS))
-            .form(&form)
-            .send()
-            .await?;
+            .header("Idempotency-Key", checkout_key(payment_id, what.on_account))
+            .timeout(std::time::Duration::from_secs(STRIPE_TIMEOUT_SECS));
+        // A direct charge: the session, the intent and the money are all the
+        // club's. Without the header the platform would be the merchant.
+        if let Some(account) = what.on_account {
+            request = request.header("Stripe-Account", account);
+        }
+        let response = request.form(&form).send().await?;
 
         let status = response.status();
         let body = response.text().await?;
@@ -437,55 +460,75 @@ impl StripeClient {
         signature_header: &str,
         now_unix: i64,
     ) -> WebhookVerification {
-        let Some(secret) = self.webhook_secret.as_deref() else {
-            return WebhookVerification::Unconfigured;
-        };
-
-        let mut timestamp: Option<i64> = None;
-        let mut candidates: Vec<&str> = Vec::new();
-        for part in signature_header.split(',') {
-            match part.trim().split_once('=') {
-                Some(("t", value)) => timestamp = value.parse().ok(),
-                Some(("v1", value)) => candidates.push(value),
-                _ => {}
-            }
-        }
-
-        let Some(timestamp) = timestamp else {
-            return WebhookVerification::BadSignature("no timestamp in signature header");
-        };
-        if (now_unix - timestamp).abs() > MAX_SIGNATURE_AGE_SECS {
-            return WebhookVerification::BadSignature("signature timestamp is outside the window");
-        }
-        if candidates.is_empty() {
-            return WebhookVerification::BadSignature("no v1 signature in header");
-        }
-
-        let mut mac = match HmacSha256::new_from_slice(secret.as_bytes()) {
-            Ok(mac) => mac,
-            Err(_) => return WebhookVerification::BadSignature("unusable webhook secret"),
-        };
-        mac.update(timestamp.to_string().as_bytes());
-        mac.update(b".");
-        mac.update(payload);
-        let expected = mac.finalize().into_bytes();
-
-        for candidate in candidates {
-            if let Ok(bytes) = hex::decode(candidate) {
-                // `ct_eq` via the MAC type: constant time, no early return.
-                if bytes.len() == expected.len()
-                    && bytes
-                        .iter()
-                        .zip(expected.iter())
-                        .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-                        == 0
-                {
-                    return WebhookVerification::Ok;
-                }
-            }
-        }
-        WebhookVerification::BadSignature("signature did not match")
+        verify_signature(self.webhook_secret.as_deref(), payload, signature_header, now_unix)
     }
+
+    /// [`Self::verify_webhook_signature`] for the connected-accounts endpoint.
+    pub fn verify_connect_webhook_signature(
+        &self,
+        payload: &[u8],
+        signature_header: &str,
+        now_unix: i64,
+    ) -> WebhookVerification {
+        verify_signature(self.connect_webhook_secret.as_deref(), payload, signature_header, now_unix)
+    }
+}
+
+/// `Stripe-Signature` against one endpoint's secret.
+fn verify_signature(
+    secret: Option<&str>,
+    payload: &[u8],
+    signature_header: &str,
+    now_unix: i64,
+) -> WebhookVerification {
+    let Some(secret) = secret else {
+        return WebhookVerification::Unconfigured;
+    };
+
+    let mut timestamp: Option<i64> = None;
+    let mut candidates: Vec<&str> = Vec::new();
+    for part in signature_header.split(',') {
+        match part.trim().split_once('=') {
+            Some(("t", value)) => timestamp = value.parse().ok(),
+            Some(("v1", value)) => candidates.push(value),
+            _ => {}
+        }
+    }
+
+    let Some(timestamp) = timestamp else {
+        return WebhookVerification::BadSignature("no timestamp in signature header");
+    };
+    if (now_unix - timestamp).abs() > MAX_SIGNATURE_AGE_SECS {
+        return WebhookVerification::BadSignature("signature timestamp is outside the window");
+    }
+    if candidates.is_empty() {
+        return WebhookVerification::BadSignature("no v1 signature in header");
+    }
+
+    let mut mac = match HmacSha256::new_from_slice(secret.as_bytes()) {
+        Ok(mac) => mac,
+        Err(_) => return WebhookVerification::BadSignature("unusable webhook secret"),
+    };
+    mac.update(timestamp.to_string().as_bytes());
+    mac.update(b".");
+    mac.update(payload);
+    let expected = mac.finalize().into_bytes();
+
+    for candidate in candidates {
+        if let Ok(bytes) = hex::decode(candidate) {
+            // `ct_eq` via the MAC type: constant time, no early return.
+            if bytes.len() == expected.len()
+                && bytes
+                    .iter()
+                    .zip(expected.iter())
+                    .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                    == 0
+            {
+                return WebhookVerification::Ok;
+            }
+        }
+    }
+    WebhookVerification::BadSignature("signature did not match")
 }
 
 /// What the checkout page is for, in the payer's words and ours.
@@ -495,6 +538,10 @@ pub struct CheckoutFor<'a> {
     /// Where Stripe returns them when they have paid, and when they give up.
     pub success_url: &'a str,
     pub cancel_url: &'a str,
+    /// The club's connected account (`acct_…`) to charge on, or `None` for
+    /// the platform's own. Chosen by the server from the club the payment is
+    /// for, never from anything the browser sent.
+    pub on_account: Option<&'a str>,
 }
 
 /// A checkout page, opened.

@@ -65,6 +65,8 @@ type View = {
   can_answer: boolean;
   confirmed: boolean;
   owes_entry_fee: boolean;
+  /// Whether the host club takes cards into its own Stripe account.
+  cards_enabled?: boolean;
 };
 
 export default function InvitePage({ params }: { params: Promise<{ entrantId: string }> }) {
@@ -76,7 +78,8 @@ export default function InvitePage({ params }: { params: Promise<{ entrantId: st
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
-  const cards = useCardPayments();
+  const platformCards = useCardPayments();
+  const cards = view ? (view.cards_enabled ?? platformCards) : null;
 
   // Back from Stripe's page, where the redirect usually beats our webhook.
   const back = useReturnedFromStripe({

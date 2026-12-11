@@ -124,6 +124,9 @@ final class TournamentStore: ObservableObject {
 }
 
 /// Ticketed club events — presentation nights, dinners, AGMs.
+///
+/// Books and cancels, never pays: the app takes no payment on either brand,
+/// and a ticket that costs money is paid on the website.
 @MainActor
 final class TicketStore: ObservableObject {
     @Published var booking: TicketBooking?
@@ -159,18 +162,6 @@ final class TicketStore: ObservableObject {
                 eventId: eventId, guests: guests,
                 guestNames: guestNames?.nonEmpty, notes: notes?.nonEmpty
             )
-            await load()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func pay() async {
-        guard let ticket = myTicket else { return }
-        isWorking = true
-        defer { isWorking = false }
-        do {
-            _ = try await FishersAPI.payTicket(ticket.id)
             await load()
         } catch {
             errorMessage = error.localizedDescription

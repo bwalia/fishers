@@ -9,7 +9,7 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use fishers_db::repos::payments as payments_repo;
+use fishers_db::repos::{payments as payments_repo, stripe_connect as connect_repo};
 use fishers_domain::{CreatePaymentIntentRequest, PaymentIntentResponse, PaymentStatus};
 use fishers_payments::WebhookVerification;
 use serde::Deserialize;
@@ -87,6 +87,10 @@ struct StripeEvent {
     id: Option<String>,
     #[serde(rename = "type", default)]
     kind: Option<String>,
+    /// The connected account (`acct_…`) the event happened on. Absent for the
+    /// platform's own account.
+    #[serde(default)]
+    account: Option<String>,
     #[serde(default)]
     data: Option<StripeEventData>,
     // The dev-mode shape: `{ "payment_id": …, "status": "succeeded" }`.
@@ -167,12 +171,16 @@ async fn webhook(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
 
-    // Two endpoints can sign: the vault's, for match fees and tickets, and the
-    // one the admin page made for the Club plan. Either will do.
+    // Three endpoints can sign: the vault's, for the platform account; the
+    // connected-accounts one, for tickets and entry fees paid into a club's
+    // own Stripe; and the one the admin page made for the Club plan.
     let now = chrono::Utc::now().timestamp();
     let billing = state.billing.snapshot();
     match either(
-        state.stripe.verify_webhook_signature(&body, signature, now),
+        either(
+            state.stripe.verify_webhook_signature(&body, signature, now),
+            state.stripe.verify_connect_webhook_signature(&body, signature, now),
+        ),
         billing.stripe.verify_webhook_signature(&body, signature, now),
     ) {
         WebhookVerification::Ok => {}
@@ -196,7 +204,10 @@ async fn webhook(
     // A club's Club plan subscription. Handled before the delivery is claimed:
     // applying it twice is harmless (the newest event wins), and if storing it
     // fails Stripe must be left to retry rather than told it is done.
-    if event.kind.as_deref().is_some_and(|k| k.starts_with("customer.subscription.")) {
+    // A club's own subscriptions on its own account are none of ours.
+    if event.account.is_none()
+        && event.kind.as_deref().is_some_and(|k| k.starts_with("customer.subscription."))
+    {
         let raw: serde_json::Value = serde_json::from_slice(&body)
             .map_err(|e| ApiError::bad_request(format!("unreadable webhook body: {e}")))?;
         let Some(u) = fishers_payments::subscription_update(&raw) else {
@@ -241,6 +252,13 @@ async fn webhook(
         }
     }
 
+    // A club's connected account changed, or the club took our access away.
+    if event.kind.as_deref().is_some_and(|k| k.starts_with("account.")) {
+        let raw: serde_json::Value = serde_json::from_slice(&body)
+            .map_err(|e| ApiError::bad_request(format!("unreadable webhook body: {e}")))?;
+        return account_changed(&state, &raw).await;
+    }
+
     // Either shape can name the payment: our own metadata, or the intent id.
     let payment_id = event.payment_id.or_else(|| {
         event
@@ -256,6 +274,29 @@ async fn webhook(
         .and_then(|o| o.payment_intent.clone())
         .or_else(|| object.and_then(|o| o.id.clone()))
         .filter(|id| id.starts_with("pi_"));
+
+    // Money for club A must only ever be settled by club A's account. Every
+    // payment records the account it was opened on; an event from any other
+    // account, or from the platform for a club's payment, is refused. Without
+    // this, a correctly signed event from somebody else's connected account
+    // could mark a ticket paid.
+    if payment_id.is_some() || intent_id.is_some() {
+        if let Some(recorded) =
+            connect_repo::account_of_payment(&state.pool, payment_id, intent_id.as_deref()).await?
+        {
+            if recorded != event.account {
+                error!(
+                    event_id = ?event.id,
+                    from = ?event.account,
+                    expected = ?recorded,
+                    "refused a payment event from the wrong Stripe account"
+                );
+                return Ok(Json(serde_json::json!({
+                    "received": true, "acted": false, "refused": "wrong_account"
+                })));
+            }
+        }
+    }
 
     // A charge carries what the payment actually was — the receipt, the card,
     // the payer's email — and no status we act on. Recorded and done with.
@@ -357,4 +398,47 @@ async fn webhook(
     Ok(Json(
         serde_json::json!({ "received": true, "acted": true, "payment_id": payment.id }),
     ))
+}
+
+/// `account.updated` keeps a club's flags in step with Stripe;
+/// `account.application.deauthorized` means the club revoked our access from
+/// Stripe's side, so its card button goes and the committee is told.
+async fn account_changed(
+    state: &AppState,
+    raw: &serde_json::Value,
+) -> ApiResult<Json<serde_json::Value>> {
+    use fishers_payments::ConnectedAccountChange;
+    let Some(change) = fishers_payments::connect::account_change(raw) else {
+        return Ok(Json(serde_json::json!({ "received": true, "acted": false })));
+    };
+    match change {
+        ConnectedAccountChange::Updated(a) => {
+            let club = connect_repo::update_from_stripe(
+                &state.pool,
+                &a.id,
+                a.charges_enabled,
+                a.details_submitted,
+                a.name.as_deref(),
+            )
+            .await?;
+            info!(account = %a.id, ?club, charges = a.charges_enabled, "connected account updated");
+            Ok(Json(serde_json::json!({ "received": true, "acted": club.is_some() })))
+        }
+        ConnectedAccountChange::Deauthorized { account } => {
+            let Some(club) = connect_repo::club_for_account(&state.pool, &account).await? else {
+                return Ok(Json(serde_json::json!({ "received": true, "acted": false })));
+            };
+            connect_repo::disconnect(&state.pool, club.club_id, None).await?;
+            warn!(%account, club_id = %club.club_id, "club disconnected its Stripe account from Stripe's side");
+            super::stripe_connect::tell_officers(
+                state,
+                club.club_id,
+                "stripe_disconnected",
+                "Card payments: Stripe disconnected",
+                "This club's Stripe account was disconnected from Stripe. Card payments are off until one is connected again on the website.",
+            )
+            .await;
+            Ok(Json(serde_json::json!({ "received": true, "acted": true })))
+        }
+    }
 }

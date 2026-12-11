@@ -326,6 +326,64 @@ class ClubAdminTest {
     }
 
     @Test
+    fun `an API from before card payments answers 404, and there is no row`() = runTest(dispatcher.scheduler) {
+        val model = ClubAdminViewModel(object : Admin() {
+            override suspend fun myRole(clubId: String) = ClubRoleInfo(UserRole.ClubAdmin, isSecretary = true)
+            override suspend fun stripe(clubId: String): ClubStripe = throw refused(404, "not found")
+        }, "c1", "https://x")
+        model.load()
+        advanceUntilIdle()
+
+        assertNull(model.state.value.stripe)
+        assertTrue(model.state.value.canManage)
+    }
+
+    @Test
+    fun `the card payments status is read with the rest`() = runTest(dispatcher.scheduler) {
+        val model = ClubAdminViewModel(object : Admin() {
+            override suspend fun stripe(clubId: String) = ClubStripe(state = "connected", accountName = "Fishers CC")
+        }, "c1", "https://x")
+        model.load()
+        advanceUntilIdle()
+
+        assertEquals(StripeLink.Connected, model.state.value.stripe?.link)
+    }
+
+    /** Status only, in the website's words, and never anything to tap or pay. */
+    @Test
+    fun `card payments say where they stand`() {
+        val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        fun stripe(body: String) = json.decodeFromString<ClubStripe>(body)
+
+        val connected = stripe(
+            """{"state":"connected","account_name":"Fishers CC","connected_at":"2027-01-02T10:00:00Z",
+               "cards_enabled":true,"platform_cards":false,"can_manage":true,"something_new":[1,2]}""",
+        )
+        assertEquals(StripeLink.Connected, connected.link)
+        assertEquals("Connected: card payments go to Fishers CC", connected.status)
+        assertTrue(connected.cardsEnabled)
+        assertTrue(connected.canManage)
+
+        assertEquals(
+            "Connected: card payments go to the club's own Stripe account",
+            stripe("""{"state":"connected","account_name":null}""").status,
+        )
+        assertEquals("Stripe needs more details", stripe("""{"state":"needs_details"}""").status)
+        assertEquals(StripeLink.NeedsDetails, stripe("""{"state":"needs_details"}""").link)
+        assertEquals("Not connected", stripe("""{"state":"not_connected"}""").status)
+        // Nothing said at all is the same as not connected.
+        assertEquals(StripeLink.NotConnected, stripe("{}").link)
+        assertFalse(stripe("{}").canManage)
+        // A state from a newer server: no row, rather than a wrong one.
+        assertFalse(stripe("""{"state":"restricted"}""").shown)
+        assertNull(stripe("""{"state":"restricted"}""").status)
+
+        // The brand's site, the way people type it.
+        assertEquals("Manage card payments on gullycricket.app.", stripeManageNote("www.gullycricket.app"))
+        assertEquals("Manage card payments on fishers.cloud.", stripeManageNote("www.fishers.cloud"))
+    }
+
+    @Test
     fun `a fee reads in its own currency`() {
         assertEquals("£12.00", money(1200, "GBP"))
         assertEquals("₹600.00", money(60000, "INR"))

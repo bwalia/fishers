@@ -28,6 +28,8 @@ data class ClubAdminState(
     val fees: OutstandingFees? = null,
     /** Null until read, and for good from an API from before plans. */
     val plan: ClubPlan? = null,
+    /** Card payments into the club's own Stripe. Null until read, and for good from an older API. */
+    val stripe: ClubStripe? = null,
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val isChasing: Boolean = false,
@@ -72,6 +74,8 @@ class ClubAdminViewModel(
             val fees = runCatching { api.outstandingFees(clubId) }.getOrNull()
             // A 404 from an older API, or anything else: no plan section, and the rest loads.
             val plan = runCatching { api.plan(clubId) }.getOrNull()
+            // The same for card payments: an API from before it says 404, and the row is just not there.
+            val stripe = runCatching { api.stripe(clubId) }.getOrNull()
             _state.update {
                 it.copy(
                     isLoading = false,
@@ -79,6 +83,7 @@ class ClubAdminViewModel(
                     settings = settings ?: it.settings,
                     fees = fees,
                     plan = plan ?: it.plan,
+                    stripe = stripe ?: it.stripe,
                 )
             }
         }

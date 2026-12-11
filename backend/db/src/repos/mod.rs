@@ -18,6 +18,7 @@ pub mod payments;
 pub mod plans;
 pub mod platform;
 pub mod scoreboard_shares;
+pub mod stripe_connect;
 pub mod season;
 pub mod selection;
 pub mod stats;

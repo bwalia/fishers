@@ -32,7 +32,11 @@ export default function TicketsPage({ params }: { params: Promise<{ id: string }
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
-  const cards = useCardPayments();
+  const platformCards = useCardPayments();
+  // Cards go to the club's own Stripe account, so whether to offer one is the
+  // club's answer, not only the website's. An older API without the flag
+  // falls back to the website-wide switch.
+  const cards = booking ? (booking.cards_enabled ?? platformCards) : null;
   const me = getStoredUser();
 
   // Back from Stripe's page. The redirect beats our webhook more often than

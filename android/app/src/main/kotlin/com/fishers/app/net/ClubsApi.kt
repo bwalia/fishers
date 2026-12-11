@@ -8,6 +8,7 @@ import com.fishers.app.clubs.ClubMemberDetail
 import com.fishers.app.clubs.ClubPlan
 import com.fishers.app.clubs.ClubRoleInfo
 import com.fishers.app.clubs.ClubSettings
+import com.fishers.app.clubs.ClubStripe
 import com.fishers.app.clubs.CreateClubBody
 import com.fishers.app.clubs.CreateInviteBody
 import com.fishers.app.clubs.CreateTeamBody
@@ -55,6 +56,14 @@ interface ClubsApi {
     /** The club's Club plan, read only — `plans.rs`. 404 from an API from before plans. */
     @GET("clubs/{id}/plan")
     suspend fun plan(@Path("id") clubId: String): ClubPlan
+
+    /**
+     * Whether the club takes card payments through its own Stripe account,
+     * read only. Connecting, finishing and disconnecting are on the website:
+     * the app never takes or sets up a payment. 404 from an API from before it.
+     */
+    @GET("clubs/{id}/stripe")
+    suspend fun stripe(@Path("id") clubId: String): ClubStripe
 
     /** What this deployment lets a club be started in. No auth needed. */
     @GET("sports")

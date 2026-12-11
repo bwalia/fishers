@@ -59,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -75,6 +76,9 @@ import com.fishers.app.clubs.ClubDetailState
 import com.fishers.app.clubs.ClubDetailViewModel
 import com.fishers.app.clubs.ClubMemberDetail
 import com.fishers.app.clubs.ClubPlan
+import com.fishers.app.clubs.ClubStripe
+import com.fishers.app.clubs.StripeLink
+import com.fishers.app.clubs.stripeManageNote
 import com.fishers.app.clubs.ClubSettings
 import com.fishers.app.clubs.RoleChoice
 import com.fishers.app.clubs.UserRole
@@ -83,6 +87,7 @@ import com.fishers.app.i18n.t
 import com.fishers.app.net.ClubsApi
 import com.fishers.app.net.PaymentsApi
 import com.fishers.app.payments.ClubMoneyViewModel
+import com.fishers.app.views.payments.AMBER
 import com.fishers.app.views.payments.ClubPaymentsContent
 import com.fishers.app.views.nav.LocalAppDeps
 import com.fishers.app.views.nav.LocalNavigator
@@ -155,6 +160,7 @@ internal fun ManageClubPage(clubId: String, clubName: String, startAdding: Boole
                 roster = roster,
                 canManage = state.canManage,
                 plan = state.plan,
+                stripe = state.stripe,
                 onAdd = { adding = true },
                 onOpen = { nav.push(PlayerProfileRoute(it.userId, it.name)) },
                 onRole = { editing = it },
@@ -216,6 +222,7 @@ private fun RosterTab(
     roster: ClubDetailState,
     canManage: Boolean,
     plan: ClubPlan?,
+    stripe: ClubStripe?,
     onAdd: () -> Unit,
     onOpen: (ClubMemberDetail) -> Unit,
     onRole: (ClubMemberDetail) -> Unit,
@@ -251,6 +258,11 @@ private fun RosterTab(
         }
         if (plan?.shown == true) {
             item { PlanCard(plan) }
+        }
+        // Only once the server has answered, and only for whoever it answers:
+        // an older API says 404 and there is simply no row.
+        if (stripe?.shown == true) {
+            item { CardPaymentsCard(stripe) }
         }
         roster.error?.let { item { ErrorLine(it) } }
 
@@ -477,6 +489,39 @@ private fun PlanCard(plan: ClubPlan) {
             Text(t("plan.title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             plan.status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             plan.assistantLeft?.let { Hint(it) }
+        }
+    }
+}
+
+/**
+ * Whether the club's card payments go into its own Stripe account, and
+ * nothing to tap. Payments and connecting Stripe are on the website only
+ * (docs/STRIPE_CARD_PAYMENTS_PLAN.md §2 rule 1), so this says where, in plain
+ * words, and opens nothing.
+ */
+@Composable
+private fun CardPaymentsCard(stripe: ClubStripe) {
+    val host = stringResource(R.string.brand_api_host)
+    Card(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(t("stripe.title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            stripe.status?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    // The website's green, amber and grey, in the colours the
+                    // payments screens already use for paid and waiting.
+                    color = when (stripe.link) {
+                        StripeLink.Connected -> Color(0xFF2E7D32)
+                        StripeLink.NeedsDetails -> AMBER
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+            Hint(stripeManageNote(host))
         }
     }
 }

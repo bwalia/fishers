@@ -304,6 +304,71 @@ internal fun planDate(iso: String?): String =
         }.getOrDefault(it)
     }.orEmpty()
 
+// ---- what `GET /clubs/{id}/stripe` says ----
+
+/**
+ * Whether the club's card payments go into its own Stripe account. Status
+ * only: payments, and connecting Stripe, happen on the website and never in
+ * the app (docs/STRIPE_CARD_PAYMENTS_PLAN.md §2 rule 1), so there is nothing
+ * here to tap — the same as [ClubPlan].
+ *
+ * Every field has a default and the state is a plain string, so a server that
+ * leaves something out, or says something this build has never heard of,
+ * still decodes rather than taking the club page down with it.
+ */
+@Serializable
+data class ClubStripe(
+    /** `not_connected`, `needs_details` or `connected`. */
+    val state: String? = null,
+    /** The club's name as Stripe has it. Null until Stripe knows it. */
+    @SerialName("account_name") val accountName: String? = null,
+    @SerialName("connected_at") val connectedAt: String? = null,
+    @SerialName("cards_enabled") val cardsEnabled: Boolean = false,
+    @SerialName("platform_cards") val platformCards: Boolean = false,
+    /** The secretary, who connects it on the website. The app shows the same either way. */
+    @SerialName("can_manage") val canManage: Boolean = false,
+) {
+    /**
+     * Green, amber or grey. Null for a state this build doesn't know: better
+     * no row than a row saying "Not connected" about a club that may well be.
+     */
+    val link: StripeLink?
+        get() = when (state ?: "not_connected") {
+            "connected" -> StripeLink.Connected
+            "needs_details" -> StripeLink.NeedsDetails
+            "not_connected" -> StripeLink.NotConnected
+            else -> null
+        }
+
+    val shown: Boolean get() = link != null
+
+    /** One line, the website's wording. */
+    val status: String?
+        get() = when (link) {
+            StripeLink.Connected -> accountName?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { t("stripe.connected", vars = mapOf("name" to it)) }
+                ?: t("stripe.connected_unnamed")
+            StripeLink.NeedsDetails -> t("stripe.needs_details")
+            StripeLink.NotConnected -> t("stripe.not_connected")
+            null -> null
+        }
+}
+
+enum class StripeLink { Connected, NeedsDetails, NotConnected }
+
+/**
+ * "Manage card payments on gullycricket.app." Plain words, no link: the app
+ * points at the website and leaves it there. [brandHost] is the brand's
+ * `brand_api_host` resource (`www.gullycricket.app`), said the way people
+ * type it, without the `www.`.
+ */
+fun stripeManageNote(brandHost: String): String =
+    t("stripe.manage_on_web", vars = mapOf("host" to websiteName(brandHost)))
+
+/** `www.fishers.cloud` → `fishers.cloud`: how the site is written in a sentence. */
+fun websiteName(brandHost: String): String =
+    brandHost.trim().removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/')
+
 // ---- starting one ----
 
 /** `POST /clubs`. Sports are the API's `SportType` spellings. */

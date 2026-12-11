@@ -274,6 +274,9 @@ export type TicketBooking = {
   /// False for a non-member at a public event: they get the headcount and
   /// their own booking, never the guest list.
   can_see_everyone: boolean;
+  /// Whether this club takes cards into its own Stripe account. Absent on an
+  /// older API.
+  cards_enabled?: boolean;
 };
 
 export const FORMAT_LABEL: Record<TournamentFormat, string> = {

@@ -330,12 +330,6 @@ enum FishersAPI {
         )
     }
 
-    static func payTicket(_ ticketId: UUID) async throws -> EventTicket {
-        try await NetworkService.shared.request(
-            "POST", path: "/tickets/\(ticketId.uuidString)/pay"
-        )
-    }
-
     static func cancelTicket(_ ticketId: UUID) async throws -> EventTicket {
         try await NetworkService.shared.request(
             "POST", path: "/tickets/\(ticketId.uuidString)/cancel"
@@ -977,6 +971,16 @@ enum FishersAPI {
         )
     }
 
+    /// Whether the club takes card payments through its own Stripe account.
+    /// Read only: connecting, finishing and disconnecting happen on the
+    /// website, never in the app. A 404 from an API older than Stripe Connect;
+    /// callers use `try?` and simply leave the row out.
+    static func clubStripe(clubId: UUID) async throws -> ClubStripeStatus {
+        try await NetworkService.shared.request(
+            "GET", path: "/clubs/\(clubId.uuidString)/stripe"
+        )
+    }
+
     static func updateClubSettings(
         clubId: UUID,
         _ settings: ClubSettings
@@ -1197,18 +1201,6 @@ enum FishersAPI {
             )
         )
         return resp.order
-    }
-
-    static func paymentIntent(eventId: UUID, amountCents: Int) async throws -> PaymentIntentDTO {
-        struct Body: Encodable {
-            let event_id: UUID
-            let amount_cents: Int
-            let currency: String
-        }
-        return try await NetworkService.shared.request(
-            "POST", path: "/payments/intent",
-            body: Body(event_id: eventId, amount_cents: amountCents, currency: "GBP")
-        )
     }
 
     // MARK: Scores from the wider game
@@ -1496,21 +1488,6 @@ struct UpdateEventBody: Encodable, Equatable {
         case startAt = "start_at"
         case endAt = "end_at"
         case venueId = "venue_id"
-    }
-}
-
-struct PaymentIntentDTO: Codable {
-    let paymentId: UUID
-    let clientSecret: String
-    let amountCents: Int
-    let currency: String
-    let status: String
-
-    enum CodingKeys: String, CodingKey {
-        case currency, status
-        case paymentId = "payment_id"
-        case clientSecret = "client_secret"
-        case amountCents = "amount_cents"
     }
 }
 

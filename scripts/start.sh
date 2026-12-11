@@ -477,7 +477,7 @@ unset _keyvar _keypath
 # image serves every ring, so the browser is told the key at runtime rather
 # than having it baked in at build time. Leaving it out of this list meant a
 # fully configured .env still reported `cards: false` and hid the card form.
-for var in ANTHROPIC_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET \
+for var in ANTHROPIC_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_CONNECT_WEBHOOK_SECRET \
            STRIPE_CLUB_PRICE_MONTH STRIPE_CLUB_PRICE_YEAR \
            NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY STRIPE_PUBLISHABLE_KEY \
            DLS_RESOURCE_TABLE OLLAMA_URL OLLAMA_API_KEY OLLAMA_TIMEOUT_SECS \

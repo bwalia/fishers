@@ -85,7 +85,7 @@ export function useReturnedFromStripe({
     let alive = true;
     setWaiting(true);
     (async () => {
-      for (let i = 0; i < 20 && alive; i++) {
+      for (let i = 0; i < 30 && alive; i++) {
         if (await settled().catch(() => false)) {
           if (!alive) return;
           setWaiting(false);

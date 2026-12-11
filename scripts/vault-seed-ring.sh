@@ -27,7 +27,7 @@
 #
 # Generated here: JWT_SECRET, PAYOUT_DETAILS_KEY, S3_ACCESS_KEY, S3_SECRET_KEY, VAPID_PUBLIC_KEY,
 # VAPID_PRIVATE_KEY. Add the rest in the vault by hand when a ring needs them —
-# STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, ANTHROPIC_API_KEY, GOOGLE_CLIENT_ID
+# STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_CONNECT_WEBHOOK_SECRET, ANTHROPIC_API_KEY, GOOGLE_CLIENT_ID
 # (a Google OAuth "Web application" client whose authorised JavaScript origins
 # include the ring's URL), GOOGLE_IOS_CLIENT_ID (the matching "iOS" OAuth
 # client for the com.fishers.app bundle — Continue with Google on iPhone),
