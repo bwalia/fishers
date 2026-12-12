@@ -21,6 +21,11 @@ open class FakeClubsApi : ClubsApi {
         error("connectStripe not expected")
     override suspend fun refreshStripe(clubId: String): ClubStripe = error("refreshStripe not expected")
     override suspend fun disconnectStripe(clubId: String): ClubStripe = error("disconnectStripe not expected")
+    override suspend fun stepUp(body: StepUpBody): StepUpToken = error("stepUp not expected")
+    override suspend fun sendStepUpCode(body: Map<String, String>): StepUpCodeSent = error("sendStepUpCode not expected")
+    override suspend fun saveStripeKey(clubId: String, stepUp: String, body: ClubStripeKeyBody): ClubOwnKey =
+        error("saveStripeKey not expected")
+    override suspend fun removeStripeKey(clubId: String, stepUp: String): ClubOwnKey = error("removeStripeKey not expected")
     override suspend fun sports(): OfferedSports = error("sports not expected")
     override suspend fun teams(clubId: String): List<Team> = error("teams not expected")
     override suspend fun createTeam(clubId: String, body: CreateTeamBody): Team = error("createTeam not expected")
