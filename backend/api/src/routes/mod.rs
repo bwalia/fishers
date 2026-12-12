@@ -21,7 +21,9 @@ mod plans;
 pub(crate) mod scoreboard_share;
 pub(crate) mod selection;
 mod stats;
-mod stripe_connect;
+pub(crate) mod stripe_connect;
+pub(crate) mod club_stripe_key;
+pub(crate) mod step_up;
 mod tournament;
 mod umpire;
 pub(crate) mod users;
@@ -83,6 +85,8 @@ fn api_v1() -> Router<AppState> {
         .merge(accounts::router())
         .merge(admin::router())
         .merge(auth::router())
+        .merge(step_up::router())
+        .merge(club_stripe_key::router())
         .merge(users::router())
         .merge(club_payments::router())
         .merge(easy_paying::router())

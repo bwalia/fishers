@@ -133,6 +133,31 @@ config:
   # more, though a line that arrives after the next ball is already stale.
   ollamaTimeoutSecs: ""
 
+# Per-club Stripe keys, read from the vault by the API itself (not through ESO).
+# Off by default: nothing about the pod changes until DevOps has applied
+# devops/vault/club-stripe-keys/ for this brand and ring and sets enabled.
+# Off, own-key mode reports "not available on this site yet".
+vault:
+  enabled: false
+  # Where the API reaches Vault, e.g. https://vault.example.internal:8200.
+  addr: ""
+  # The Kubernetes auth mount (auth/<authPath>).
+  authPath: kubernetes
+  # Empty: <brand>-<env>-api, from the brand overlay's `brand` and `env`.
+  role: ""
+  # The KV v2 mount the club keys live under. Required when enabled.
+  kvMount: ""
+  # Empty: <brand>/<env>. Keys are at <kvMount>/<kvPrefix>/clubs/<club_id>/stripe.
+  kvPrefix: ""
+  # Optional: a Secret in the namespace holding the CA that signed Vault's
+  # certificate. Mounted beside the token; VAULT_CACERT points at it.
+  caCertSecret: ""
+  caCertSecretKey: ca.crt
+  # The projected token the API logs in with. Its audience must match the
+  # role's `audience`.
+  tokenAudience: vault
+  tokenExpirationSeconds: 3600
+
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 10001

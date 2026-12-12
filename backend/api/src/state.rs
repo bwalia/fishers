@@ -69,6 +69,8 @@ pub struct AppState {
     pub payout_crypto: crate::services::payout_crypto::PayoutCrypto,
     /// Mints and opens pay-link tokens; see `services::pay_links`.
     pub pay_links: crate::services::pay_links::PayLinkKeys,
+    /// Each club's own Stripe key, kept in Vault (never the database).
+    pub vault: crate::services::vault::Vault,
 }
 
 impl AppState {
@@ -134,6 +136,7 @@ impl AppState {
             feed: fishers_jobs::world_cricket::Feed::from_env(),
             payout_crypto,
             pay_links,
+            vault: crate::services::vault::Vault::from_env(),
         }
     }
 

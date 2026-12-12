@@ -27,7 +27,8 @@
 | `connect` (optional) | The club's connected account | Platform key + `Stripe-Account: acct_…` | 2% `application_fee_amount` on each payment |
 | `none` | Nobody: no card button; bank transfer / in person | — | — |
 
-`clubs.stripe_mode` holds the mode. Switching means removing the current mode first, which tells
+The mode follows from which account the club has (`stripe_own_account_id` or `stripe_account_id`);
+a check constraint allows at most one, so there is no separate mode column to drift. Switching means removing the current mode first, which tells
 every officer, as connecting and disconnecting do today. The settings screen offers **"Use the
 club's own Stripe key"** first and **"Or connect through Stripe Connect"** second.
 
@@ -42,7 +43,7 @@ club's own Stripe key"** first and **"Or connect through Stripe Connect"** secon
 
 Replacing writes a new version and destroys the old ones; removing deletes every version.
 
-**Database (never a key or a signing secret):** `clubs.stripe_mode`, `stripe_own_account_id`
+**Database (never a key or a signing secret):** `stripe_own_account_id`
 (`acct_…`), `stripe_key_last4`, `stripe_key_livemode`, `stripe_key_status` (`ok` | `invalid`),
 `stripe_key_verified_at`, `stripe_key_set_by`. Each payment records `stripe_route`
 (`own_key` | `connect`) beside the `stripe_account_id` it already has, and its commission lines
@@ -201,3 +202,20 @@ with a token stands in.
 | 3 | Website, iPhone, Android screens | Phase 1 |
 | 4 | Helm chart + `devops/vault/` files for review | — |
 | 5 | INT deploy and testing, both brands | DevOps applies §8 on INT |
+
+### 10.1 Phase 1 as built (12 Dec 2026)
+
+- `GET /clubs/{id}/stripe` now also returns `mode` (`own_key` | `connect` | `none`) and an
+  `own_key` object: `available`, `state` (`not_set` | `ok` | `invalid`), `account_name`,
+  `key_hint` (`rk_test_…1234`, secretary only), `verified_at`, `takes`.
+- `STRIPE_CLUB_KEY_MODE` = `test` (default, every ring) or `live`. Live is set only on prod,
+  and only with the owner's approval.
+- `STRIPE_CLUB_WEBHOOK_BASE` overrides where clubs' webhooks point (default
+  `PUBLIC_WEB_BASE` + `/api/v1`).
+- Connect refuses to start while a club has its own key (`own_key_in_use`), and saving a key is
+  refused while Connect is in use (`connect_in_use`).
+- The migration also restores the `reset` channel on `verification_codes`, which
+  `20261122000001` dropped: forgotten-password codes could not be stored.
+- Tests: `scripts/smoke-club-own-key.sh` (74 checks, against a Vault dev server with the
+  fishers-int policy from `devops/vault/` and `scripts/fake-stripe-own-key.py`), plus the
+  Connect smoke unchanged (43 checks) with Vault off.
