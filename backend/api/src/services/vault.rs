@@ -41,6 +41,10 @@ struct Config {
 #[derive(Clone)]
 enum Auth {
     Kubernetes { path: String, role: String, token_path: String },
+    /// WSLVault: a long-lived API key (`wslv_…`), exchanged at
+    /// `POST /v1/auth/api-key` for a token that lasts an hour. Scoped by its
+    /// policy to this brand's and ring's clubs.
+    ApiKey(String),
     /// Local development and CI only.
     Token(String),
 }
@@ -112,7 +116,10 @@ impl Vault {
                     token_path: env("VAULT_TOKEN_PATH")
                         .unwrap_or_else(|| "/var/run/secrets/vault/token".into()),
                 },
-                None => Auth::Token(env("VAULT_TOKEN")?),
+                None => match env("VAULT_API_KEY") {
+                    Some(key) => Auth::ApiKey(key),
+                    None => Auth::Token(env("VAULT_TOKEN")?),
+                },
             };
             Some(Config { addr, kv_mount, kv_prefix, auth })
         })();
@@ -127,7 +134,11 @@ impl Vault {
             Some(c) => info!(
                 addr = %c.addr,
                 prefix = %c.kv_prefix,
-                auth = match c.auth { Auth::Kubernetes { .. } => "kubernetes", Auth::Token(_) => "token (development)" },
+                auth = match c.auth {
+                    Auth::Kubernetes { .. } => "kubernetes",
+                    Auth::ApiKey(_) => "api key",
+                    Auth::Token(_) => "token (development)",
+                },
                 "club Stripe keys are kept in Vault"
             ),
             None => info!("Vault not configured — clubs can't use their own Stripe key on this site"),
@@ -156,16 +167,45 @@ impl Vault {
 
     async fn token(&self) -> Result<String, VaultError> {
         let cfg = self.cfg()?;
-        let (path, role, token_path) = match &cfg.auth {
-            Auth::Token(t) => return Ok(t.clone()),
-            Auth::Kubernetes { path, role, token_path } => (path, role, token_path),
-        };
         let mut login = self.login.lock().await;
         if let Some((token, until)) = login.as_ref() {
             if Instant::now() < *until {
                 return Ok(token.clone());
             }
         }
+        let (path, role, token_path) = match &cfg.auth {
+            Auth::Token(t) => return Ok(t.clone()),
+            Auth::ApiKey(key) => {
+                let reply: Value = self
+                    .http
+                    .post(format!("{}/v1/auth/api-key", cfg.addr))
+                    .json(&json!({ "api_key": key }))
+                    .send()
+                    .await
+                    .map_err(|e| VaultError(format!("api-key login: {e}")))?
+                    .error_for_status()
+                    .map_err(|e| VaultError(format!("api-key login refused: {}", e.status().map(|s| s.as_u16()).unwrap_or(0))))?
+                    .json()
+                    .await
+                    .map_err(|e| VaultError(format!("api-key login reply: {e}")))?;
+                let token = reply
+                    .get("token")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| VaultError("api-key login gave no token".into()))?
+                    .to_string();
+                // The token lasts an hour; exchange again five minutes early.
+                let lasts = reply
+                    .get("expires_at")
+                    .and_then(Value::as_str)
+                    .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+                    .map(|t| (t.timestamp() - chrono::Utc::now().timestamp()).max(0) as u64)
+                    .unwrap_or(3600);
+                let until = Instant::now() + Duration::from_secs(lasts.saturating_sub(300).max(30));
+                *login = Some((token.clone(), until));
+                return Ok(token);
+            }
+            Auth::Kubernetes { path, role, token_path } => (path, role, token_path),
+        };
         let jwt = tokio::fs::read_to_string(token_path)
             .await
             .map_err(|e| VaultError(format!("no service-account token at {token_path}: {e}")))?;
