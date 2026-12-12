@@ -14,6 +14,7 @@ import { useParams } from "next/navigation";
 import { api, isForbidden, readErr } from "@/lib/api";
 import { useRequireAuth } from "@/lib/require-auth";
 import { useT } from "@/lib/i18n/provider";
+import OwnKeyPanel, { type OwnKey } from "./OwnKeyPanel";
 
 type Status = {
   state: "connected" | "needs_details" | "not_connected";
@@ -23,6 +24,8 @@ type Status = {
   platform_cards: boolean;
   can_manage: boolean;
   dashboard_url: string | null;
+  mode?: "own_key" | "connect" | "none";
+  own_key?: OwnKey | null;
 };
 
 export default function CardPaymentsPage() {
@@ -122,8 +125,18 @@ export default function CardPaymentsPage() {
       {error && <p className="error" role="alert">{error}</p>}
       {!status && !error && <div className="skeleton" style={{ height: 120 }} />}
 
-      {status && (
+      {status?.own_key && (
+        <OwnKeyPanel
+          clubId={clubId}
+          ownKey={status.own_key}
+          canManage={status.can_manage}
+          onChanged={load}
+        />
+      )}
+
+      {status && status.mode !== "own_key" && (
         <section className="panel" data-testid="card-payments-status">
+          {status.own_key?.available && <h2>{t("ownkey.or_connect")}</h2>}
           <p>
             <span className={tone} data-state={status.state}>{line}</span>
           </p>

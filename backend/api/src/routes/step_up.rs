@@ -113,7 +113,9 @@ async fn step_up(
     if !proved {
         keys_repo::step_up_failed(&state.pool, user.id).await?;
         warn!(user_id = %user.id, "a step-up was refused");
-        return Err(ApiError::unauthorized("that isn't right").with_code("step_up_refused"));
+        // 403, not 401: a 401 tells the apps and the website the session has
+        // ended, and a mistyped password must not sign anybody out.
+        return Err(ApiError::forbidden("that isn't right").with_code("step_up_refused"));
     }
     keys_repo::step_up_cleared(&state.pool, user.id).await?;
     Ok(Json(json!({ "step_up_token": issue(&state, user.id)?, "expires_in": TTL_SECS })))

@@ -140,7 +140,7 @@ check("this ring takes test keys", s["own_key"]["takes"], "rk_test_")
 
 # --- Re-authentication ------------------------------------------------------
 status, _ = step_up(sec, "wrong-password")
-check("a wrong password gets no step-up", status, 401)
+check("a wrong password gets no step-up (403: it must not end the session)", status, 403)
 status, SU = step_up(sec)
 check("the right one does", (status, bool(SU)), (200, True))
 status, _ = call("GET", f"/clubs/{CID}/stripe", token=SU)
