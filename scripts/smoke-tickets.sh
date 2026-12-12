@@ -84,6 +84,7 @@ _, booking = call("GET", f"/events/{EID}/tickets", token=member)
 check("the booking screen is told the guest limit",
       booking["summary"]["guests_allowed"], 2)
 check("and what a place costs", booking["summary"]["ticket_price_cents"], 3500)
+check("a member is not offered Cash and Transfer", booking.get("can_mark_paid"), False)
 
 # --- Booking, and the money -----------------------------------------------
 
@@ -100,6 +101,7 @@ check("the headcount counts guests, not bookings",
       booking["summary"]["headcount"], 3)
 check("and the money is outstanding until paid",
       booking["summary"]["outstanding_cents"], 3 * 3500)
+check("the secretary is offered Cash and Transfer", booking.get("can_mark_paid"), True)
 
 # --- Capacity is a headcount, not a booking count -------------------------
 

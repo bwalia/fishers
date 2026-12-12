@@ -274,6 +274,9 @@ export type TicketBooking = {
   /// False for a non-member at a public event: they get the headcount and
   /// their own booking, never the guest list.
   can_see_everyone: boolean;
+  /// Whether this viewer may record a cash or transfer payment: the club's
+  /// organisers. Absent on an older API, which is read as no.
+  can_mark_paid?: boolean;
   /// Whether this club takes cards into its own Stripe account. Absent on an
   /// older API.
   cards_enabled?: boolean;
