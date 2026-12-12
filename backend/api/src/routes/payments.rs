@@ -28,6 +28,7 @@ pub fn router() -> Router<AppState> {
         .route("/payments/config", get(config))
         .route("/payments/intent", post(create_intent))
         .route("/payments/webhook", post(webhook))
+        .route("/payments/webhook/clubs/{club_id}", post(club_webhook))
 }
 
 /// What the app needs to put a card form on the screen.
@@ -298,6 +299,30 @@ async fn webhook(
         }
     }
 
+    apply_payment_event(&state, &event).await
+}
+
+/// Act on a payment event whose source has already been checked: record what
+/// a charge was, or move the payment (and the ticket or entry it is for) on.
+/// Shared by the platform's endpoint and each club's own.
+async fn apply_payment_event(
+    state: &AppState,
+    event: &StripeEvent,
+) -> ApiResult<Json<serde_json::Value>> {
+    let payment_id = event.payment_id.or_else(|| {
+        event
+            .data
+            .as_ref()
+            .and_then(|d| d.object.as_ref())
+            .and_then(|o| o.metadata.as_ref())
+            .and_then(|m| m.fishers_payment_id)
+    });
+    let object = event.data.as_ref().and_then(|d| d.object.as_ref());
+    let intent_id = object
+        .and_then(|o| o.payment_intent.clone())
+        .or_else(|| object.and_then(|o| o.id.clone()))
+        .filter(|id| id.starts_with("pi_"));
+
     // A charge carries what the payment actually was — the receipt, the card,
     // the payer's email — and no status we act on. Recorded and done with.
     if matches!(event.kind.as_deref(), Some("charge.succeeded" | "charge.updated" | "charge.failed")) {
@@ -441,4 +466,98 @@ async fn account_changed(
             Ok(Json(serde_json::json!({ "received": true, "acted": true })))
         }
     }
+}
+
+/// A club's own webhook endpoint, made with its own key when the secretary
+/// saved it (`docs/CLUB_OWN_STRIPE_KEY_PLAN.md` §4.4).
+///
+/// Checked with **that club's** signing secret, from Vault, and it settles
+/// only payments opened on that club's own account by its own key. A
+/// correctly signed event from club A's endpoint can never touch a payment
+/// of club B's, nor one taken through Connect or the platform.
+async fn club_webhook(
+    State(state): State<AppState>,
+    axum::extract::Path(club_id): axum::extract::Path<Uuid>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Json<serde_json::Value>> {
+    use fishers_db::repos::club_own_key as keys_repo;
+    let refused = || ApiError::unauthorized("invalid webhook signature");
+    let signature = headers
+        .get("stripe-signature")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if !state.vault.enabled() {
+        return Err(refused());
+    }
+    let Some(own) = keys_repo::for_club(&state.pool, club_id).await? else {
+        return Err(refused());
+    };
+    let Some(account) = own.account_id.clone() else {
+        // No key any more: whatever this is, it is not ours to act on.
+        return Err(refused());
+    };
+    let secret = state
+        .vault
+        .read(club_id, &own.fingerprint())
+        .await
+        .map_err(|e| {
+            // Stripe retries: a Vault blip must not lose the event.
+            warn!(%club_id, error = %e, "Vault unreadable for a club webhook");
+            ApiError::unavailable("try again")
+        })?
+        .ok_or_else(refused)?;
+    let now = chrono::Utc::now().timestamp();
+    match fishers_payments::verify_signature(Some(secret.webhook_secret.expose()), &body, signature, now) {
+        WebhookVerification::Ok => {}
+        _ => {
+            warn!(%club_id, "club webhook refused: bad signature");
+            return Err(refused());
+        }
+    }
+
+    let event: StripeEvent = serde_json::from_slice(&body)
+        .map_err(|e| ApiError::bad_request(format!("unreadable webhook body: {e}")))?;
+    if event.account.is_some() {
+        // A club's own endpoint sees only its own account's events.
+        return Ok(Json(serde_json::json!({ "received": true, "acted": false })));
+    }
+
+    if let Some(delivery) = event.id.as_deref() {
+        let claim = format!("club:{club_id}:{delivery}");
+        match payments_repo::claim_webhook_event(&state.pool, &claim, event.kind.as_deref()).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Ok(Json(
+                    serde_json::json!({ "received": true, "acted": false, "duplicate": true }),
+                ))
+            }
+            Err(error) => warn!(%error, "could not record a club webhook delivery"),
+        }
+    }
+
+    let object = event.data.as_ref().and_then(|d| d.object.as_ref());
+    let payment_id = event
+        .payment_id
+        .or_else(|| object.and_then(|o| o.metadata.as_ref()).and_then(|m| m.fishers_payment_id));
+    let intent_id = object
+        .and_then(|o| o.payment_intent.clone())
+        .or_else(|| object.and_then(|o| o.id.clone()))
+        .filter(|id| id.starts_with("pi_"));
+    if payment_id.is_none() && intent_id.is_none() {
+        // The key-check session, a dispute (Phase 2), or a sale the club made
+        // some other way on its own account: none of ours.
+        return Ok(Json(serde_json::json!({ "received": true, "acted": false })));
+    }
+    match keys_repo::route_of_payment(&state.pool, payment_id, intent_id.as_deref()).await? {
+        Some((Some(recorded), Some(route))) if recorded == account && route == "own_key" => {}
+        Some(_) => {
+            error!(%club_id, event_id = ?event.id, "refused a club webhook event for a payment that isn't this club's own-key payment");
+            return Ok(Json(serde_json::json!({
+                "received": true, "acted": false, "refused": "wrong_account"
+            })));
+        }
+        None => return Ok(Json(serde_json::json!({ "received": true, "acted": false }))),
+    }
+    apply_payment_event(&state, &event).await
 }

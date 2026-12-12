@@ -1006,6 +1006,38 @@ enum FishersAPI {
         )
     }
 
+    /// Re-authenticate before changing the club's Stripe key: the password,
+    /// or a code for someone who signs in without one.
+    static func stepUp(password: String? = nil, code: String? = nil) async throws -> StepUpToken {
+        var body: [String: String] = [:]
+        if let password { body["password"] = password }
+        if let code { body["code"] = code }
+        return try await NetworkService.shared.request("POST", path: "/auth/step-up", body: body)
+    }
+
+    static func sendStepUpCode() async throws -> StepUpCodeSent {
+        try await NetworkService.shared.request(
+            "POST", path: "/auth/step-up/code", body: [String: String]()
+        )
+    }
+
+    /// Secretary only, with a fresh step-up. The key goes straight to the
+    /// server, which checks it with Stripe and keeps it in Vault; the reply
+    /// carries only its last four.
+    static func saveClubStripeKey(clubId: UUID, key: String, stepUp: String) async throws -> ClubOwnKey {
+        try await NetworkService.shared.request(
+            "PUT", path: "/clubs/\(clubId.uuidString)/stripe/key",
+            body: ["restricted_key": key], headers: ["X-Step-Up": stepUp]
+        )
+    }
+
+    static func removeClubStripeKey(clubId: UUID, stepUp: String) async throws -> ClubOwnKey {
+        try await NetworkService.shared.request(
+            "DELETE", path: "/clubs/\(clubId.uuidString)/stripe/key",
+            headers: ["X-Step-Up": stepUp]
+        )
+    }
+
     static func updateClubSettings(
         clubId: UUID,
         _ settings: ClubSettings

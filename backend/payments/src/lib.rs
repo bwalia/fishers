@@ -12,6 +12,7 @@
 //! only the merchant for the Club plan.
 
 pub mod connect;
+pub mod own_key;
 mod setup;
 pub use connect::{ConnectedAccount, ConnectedAccountChange};
 pub use setup::{BillingKeys, PromoCode, PromoLength, StripeAccount, StripeSetup};
@@ -381,7 +382,8 @@ impl StripeClient {
             .unwrap_or_else(|| "GBP".to_string())
             .to_lowercase();
 
-        let Some(key) = self.secret_key.as_deref() else {
+        let key = what.with_key.map(own_key::ClubKey::expose).or(self.secret_key.as_deref());
+        let Some(key) = key else {
             // No key: local development and CI. Nothing is charged, and the
             // caller sends nobody anywhere.
             info!(
@@ -401,7 +403,8 @@ impl StripeClient {
 
         let amount = req.amount_cents.to_string();
         let reference = payment_id.to_string();
-        let form = [
+        let fee = what.application_fee_cents.filter(|f| *f > 0).map(|f| f.to_string());
+        let mut form = vec![
             ("mode", "payment"),
             ("success_url", what.success_url),
             ("cancel_url", what.cancel_url),
@@ -415,6 +418,10 @@ impl StripeClient {
             // able to name the payment on its own.
             ("payment_intent_data[metadata][fishers_payment_id]", reference.as_str()),
         ];
+        // An application fee only exists on a Connect charge.
+        if let (Some(fee), Some(_)) = (fee.as_deref(), what.on_account) {
+            form.push(("payment_intent_data[application_fee_amount]", fee));
+        }
 
         let mut request = self
             .http
@@ -432,8 +439,9 @@ impl StripeClient {
         let status = response.status();
         let body = response.text().await?;
         if !status.is_success() {
-            warn!(%payment_id, %status, "Stripe refused a checkout session");
-            anyhow::bail!("Stripe rejected the payment ({status}): {}", stripe_error(&body));
+            let message = own_key::scrub(&stripe_error(&body));
+            warn!(%payment_id, %status, message, "Stripe refused a checkout session");
+            return Err(own_key::StripeRefused { status: status.as_u16(), message }.into());
         }
 
         let session: StripeSession = serde_json::from_str(&body)?;
@@ -475,7 +483,7 @@ impl StripeClient {
 }
 
 /// `Stripe-Signature` against one endpoint's secret.
-fn verify_signature(
+pub fn verify_signature(
     secret: Option<&str>,
     payload: &[u8],
     signature_header: &str,
@@ -542,6 +550,14 @@ pub struct CheckoutFor<'a> {
     /// the platform's own. Chosen by the server from the club the payment is
     /// for, never from anything the browser sent.
     pub on_account: Option<&'a str>,
+    /// The club's own restricted key, when the club takes cards that way. The
+    /// checkout is then opened on the club's own account with its key, with
+    /// no `Stripe-Account` header. Never both this and `on_account`.
+    pub with_key: Option<&'a own_key::ClubKey>,
+    /// The platform's commission on a Connect payment, in minor units: taken
+    /// by Stripe from the club's payment as an application fee. `None` for an
+    /// own-key payment, whose commission is invoiced monthly instead.
+    pub application_fee_cents: Option<i64>,
 }
 
 /// A checkout page, opened.

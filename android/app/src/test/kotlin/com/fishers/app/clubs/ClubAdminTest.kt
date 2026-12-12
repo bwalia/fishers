@@ -497,4 +497,112 @@ class ClubAdminTest {
         assertEquals("₹600.00", money(60000, "INR"))
         assertEquals("no currency is the club's pounds", "£0.50", money(50, null))
     }
+
+    // ---- the club's own Stripe key (docs/CLUB_OWN_STRIPE_KEY_PLAN.md §7) ----
+
+    @Test
+    fun `the own key decodes with only its last four`() {
+        val json = Json { ignoreUnknownKeys = true }
+        val s = json.decodeFromString<ClubStripe>(
+            """{"state":"not_connected","can_manage":true,"mode":"own_key",
+               "own_key":{"available":true,"state":"ok","account_name":"Riverside CC","key_hint":"rk_test_…AbCd","takes":"rk_test_"}}"""
+        )
+        assertFalse("Connect is hidden while the club uses its own key", s.showsConnect)
+        assertEquals("rk_test_…AbCd", s.ownKey?.keyHint)
+        assertEquals("In use: card payments go to Riverside CC", s.ownKey?.status)
+        // An older server says nothing about own keys: Connect as before.
+        val old = json.decodeFromString<ClubStripe>("""{"state":"connected","platform_cards":true}""")
+        assertNull(old.ownKey)
+        assertTrue(old.showsConnect)
+    }
+
+    @Test
+    fun `only the secretary gets key buttons, and only where keys are kept`() {
+        assertEquals(listOf(OwnKeyAction.Add), ClubOwnKey(available = true).actions(canManage = true))
+        assertEquals(emptyList<OwnKeyAction>(), ClubOwnKey(available = true).actions(canManage = false))
+        assertEquals(
+            listOf(OwnKeyAction.Replace, OwnKeyAction.Remove),
+            ClubOwnKey(available = true, state = "ok").actions(canManage = true),
+        )
+        assertEquals(
+            listOf(OwnKeyAction.Replace, OwnKeyAction.Remove),
+            ClubOwnKey(available = true, state = "invalid").actions(canManage = true),
+        )
+        assertEquals(emptyList<OwnKeyAction>(), ClubOwnKey(available = false).actions(canManage = true))
+    }
+
+    /** Key-shaped, assembled at run time so no literal looks like a real key to a secret scanner. */
+    private val fakeKey = "rk_" + "test_" + "SecretBits" + "AbCdEfGh1234"
+
+    @Test
+    fun `the key body never prints the key`() {
+        val body = ClubStripeKeyBody(fakeKey)
+        assertFalse(body.toString().contains("SecretBits"))
+        assertEquals(
+            """{"restricted_key":"$fakeKey"}""",
+            Json.encodeToString(ClubStripeKeyBody.serializer(), body),
+        )
+    }
+
+    @Test
+    fun `saving re-authenticates, sends the key with the step-up, and keeps nothing`() = runTest(dispatcher.scheduler) {
+        var sentKey: String? = null
+        var sentStepUp: String? = null
+        val model = ClubAdminViewModel(object : Admin() {
+            override suspend fun stepUp(body: StepUpBody): StepUpToken {
+                assertEquals("password123", body.password)
+                assertNull(body.code)
+                return StepUpToken("su-token")
+            }
+            override suspend fun saveStripeKey(clubId: String, stepUp: String, body: ClubStripeKeyBody): ClubOwnKey {
+                sentKey = body.restrictedKey
+                sentStepUp = stepUp
+                return ClubOwnKey(available = true, state = "ok", keyHint = "rk_test_…1234")
+            }
+            override suspend fun stripe(clubId: String) = ClubStripe(
+                state = "not_connected", canManage = true, mode = "own_key",
+                ownKey = ClubOwnKey(available = true, state = "ok", keyHint = "rk_test_…1234"),
+            )
+        }, "c1", "https://x")
+        model.openOwnKey(OwnKeyAction.Add)
+        model.submitOwnKey("  $fakeKey ", "password123", "")
+        advanceUntilIdle()
+        assertEquals(fakeKey, sentKey)
+        assertEquals("su-token", sentStepUp)
+        assertNull("the dialog closes", model.state.value.ownKey.open)
+        assertEquals("rk_test_…1234", model.state.value.stripe?.ownKey?.keyHint)
+        assertFalse("the key is nowhere in state", model.state.value.toString().contains("SecretBits"))
+    }
+
+    @Test
+    fun `a refused key shows the server's reason and keeps the dialog open`() = runTest(dispatcher.scheduler) {
+        val model = ClubAdminViewModel(object : Admin() {
+            override suspend fun stepUp(body: StepUpBody) = StepUpToken("su-token")
+            override suspend fun saveStripeKey(clubId: String, stepUp: String, body: ClubStripeKeyBody): ClubOwnKey =
+                throw refused(400, "That is a full secret key (sk_…). Create a restricted key (rk_…) with only the permissions listed, and use that.", "unrestricted_key")
+        }, "c1", "https://x")
+        model.openOwnKey(OwnKeyAction.Add)
+        model.submitOwnKey("sk_test_whatever", "password123", "")
+        advanceUntilIdle()
+        assertEquals(OwnKeyAction.Add, model.state.value.ownKey.open)
+        assertTrue(model.state.value.ownKey.error!!.startsWith("That is a full secret key"))
+        assertFalse(model.state.value.ownKey.busy)
+    }
+
+    @Test
+    fun `no password switches the dialog to a code`() = runTest(dispatcher.scheduler) {
+        val model = ClubAdminViewModel(object : Admin() {
+            override suspend fun stepUp(body: StepUpBody): StepUpToken =
+                throw refused(400, "your account has no password", "no_password")
+            override suspend fun sendStepUpCode(body: Map<String, String>) = StepUpCodeSent("s•••@club.test")
+        }, "c1", "https://x")
+        model.openOwnKey(OwnKeyAction.Remove)
+        model.submitOwnKey("", "anything", "")
+        advanceUntilIdle()
+        assertTrue(model.state.value.ownKey.useCode)
+        model.sendStepUpCode()
+        advanceUntilIdle()
+        assertEquals("s•••@club.test", model.state.value.ownKey.codeSentTo)
+    }
 }
+

@@ -8,7 +8,12 @@ import com.fishers.app.clubs.ClubMemberDetail
 import com.fishers.app.clubs.ClubPlan
 import com.fishers.app.clubs.ClubRoleInfo
 import com.fishers.app.clubs.ClubSettings
+import com.fishers.app.clubs.ClubOwnKey
 import com.fishers.app.clubs.ClubStripe
+import com.fishers.app.clubs.ClubStripeKeyBody
+import com.fishers.app.clubs.StepUpBody
+import com.fishers.app.clubs.StepUpCodeSent
+import com.fishers.app.clubs.StepUpToken
 import com.fishers.app.clubs.StripeConnectBody
 import com.fishers.app.clubs.StripeOnboardingLink
 import com.fishers.app.clubs.CreateClubBody
@@ -28,6 +33,8 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.Header
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -77,6 +84,25 @@ interface ClubsApi {
     /** Secretary only: stop taking cards into the club's account. Every officer is told. */
     @POST("clubs/{id}/stripe/disconnect")
     suspend fun disconnectStripe(@Path("id") clubId: String): ClubStripe
+
+    /** Re-authenticate before changing the club's Stripe key. 403 when wrong (not 401: that would sign out). */
+    @POST("auth/step-up")
+    suspend fun stepUp(@Body body: StepUpBody): StepUpToken
+
+    /** A code instead, for someone who signs in without a password. */
+    @POST("auth/step-up/code")
+    suspend fun sendStepUpCode(@Body body: Map<String, String> = emptyMap()): StepUpCodeSent
+
+    /** Secretary only, with a fresh step-up. The reply carries only the key's last four. */
+    @PUT("clubs/{id}/stripe/key")
+    suspend fun saveStripeKey(
+        @Path("id") clubId: String,
+        @Header("X-Step-Up") stepUp: String,
+        @Body body: ClubStripeKeyBody,
+    ): ClubOwnKey
+
+    @DELETE("clubs/{id}/stripe/key")
+    suspend fun removeStripeKey(@Path("id") clubId: String, @Header("X-Step-Up") stepUp: String): ClubOwnKey
 
     /** What this deployment lets a club be started in. No auth needed. */
     @GET("sports")
