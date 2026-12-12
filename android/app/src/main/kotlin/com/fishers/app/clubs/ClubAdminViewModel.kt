@@ -30,6 +30,9 @@ data class ClubAdminState(
     val plan: ClubPlan? = null,
     /** Card payments into the club's own Stripe. Null until read, and for good from an older API. */
     val stripe: ClubStripe? = null,
+    /** Stripe's onboarding page to open in the browser, once; the screen clears it. */
+    val stripeOnboarding: String? = null,
+    val stripeBusy: Boolean = false,
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val isChasing: Boolean = false,
@@ -86,6 +89,46 @@ class ClubAdminViewModel(
                     stripe = stripe ?: it.stripe,
                 )
             }
+        }
+    }
+
+    // ---- card payments: the secretary sets up the club's own Stripe (plan §4.6) ----
+
+    /** Connect, or finish a half-done connection: the server answers with Stripe's page. */
+    fun connectStripe() = stripeCall(t("cardpay.could_not_connect")) {
+        val link = api.connectStripe(clubId, StripeConnectBody())
+        _state.update { it.copy(stripeOnboarding = link.url) }
+    }
+
+    /** The browser has the page now. */
+    fun stripeOpened() = _state.update { it.copy(stripeOnboarding = null) }
+
+    /**
+     * Back in front, after Stripe's page or anything else: ask Stripe again, so
+     * "needs details" turns to "connected" without a pull to refresh. Only the
+     * secretary may, and only once there is an account to ask about.
+     */
+    fun refreshStripe() {
+        val now = _state.value.stripe ?: return
+        if (!now.canManage || now.link == StripeLink.NotConnected) return
+        viewModelScope.launch {
+            runCatching { api.refreshStripe(clubId) }
+                .onSuccess { fresh -> _state.update { it.copy(stripe = fresh) } }
+        }
+    }
+
+    fun disconnectStripe() = stripeCall(t("cardpay.could_not_disconnect")) {
+        val fresh = api.disconnectStripe(clubId)
+        _state.update { it.copy(stripe = fresh) }
+    }
+
+    private fun stripeCall(failed: String, call: suspend () -> Unit) {
+        if (_state.value.stripeBusy) return
+        viewModelScope.launch {
+            _state.update { it.copy(stripeBusy = true, error = null) }
+            runCatching { call() }
+                .onFailure { _state.update { it.copy(error = failed) } }
+            _state.update { it.copy(stripeBusy = false) }
         }
     }
 

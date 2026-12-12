@@ -6191,6 +6191,7 @@ export const en = {
   "cardpay.how_refunds": "Refunds, payouts and disputes are handled in the club's own Stripe dashboard.",
   "cardpay.how_bank_transfer": "Until the club connects Stripe, players pay it by bank transfer or in person. The iPhone and Android apps never take payment.",
   "cardpay.club_cards_off": "This club doesn't take card payments yet. Pay the club by bank transfer or in person.",
+  "cardpay.app_opens_stripe": "Stripe's page opens in your browser. When you are done, come back here. Members still pay on {host}.",
 } as const;
 
 /// Every key the product can say. Derived, never written by hand.

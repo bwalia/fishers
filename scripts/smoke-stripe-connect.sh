@@ -2,8 +2,9 @@
 # A club's own Stripe account (docs/STRIPE_CARD_PAYMENTS_PLAN.md §4, §10 T17–T24).
 #
 # What this pins shut: money for club A settled by an event from somebody
-# else's Stripe account; a member who isn't the secretary connecting the
-# club's account; a club whose access was revoked still offering cards; and
+# else's Stripe account; anyone who isn't the secretary (treasurer and
+# captain included) connecting, re-checking or disconnecting the club's
+# account, from the website or an app; a club whose access was revoked still offering cards; and
 # the "pay on the website" list the apps send people to.
 #
 # Needs an API started with known webhook secrets and NO Stripe secret key
@@ -83,9 +84,16 @@ def signup(tag):
 sec = signup("sec")
 member = signup("mem")
 outsider = signup("out")
+treasurer = signup("tre")
+captain = signup("cap")
 _, club = call("POST", "/clubs", {"name": f"Connect CC {STAMP}", "sport_types": ["cricket"]}, sec)
 CID = club["id"]
 call("POST", f"/clubs/{CID}/members", {"identifier": f"scmem{STAMP}@t.test", "role": "member"}, sec)
+call("POST", f"/clubs/{CID}/members", {"identifier": f"sctre{STAMP}@t.test", "role": "member"}, sec)
+call("POST", f"/clubs/{CID}/members", {"identifier": f"sccap{STAMP}@t.test", "role": "team_captain"}, sec)
+# The treasurer keeps the books but does not choose where the money goes.
+sql(f"UPDATE club_members SET is_treasurer = TRUE WHERE club_id = '{CID}' AND user_id = "
+    f"(SELECT id FROM users WHERE email = 'sctre{STAMP}@t.test')")
 
 # --- Status: members read it, only the secretary manages it ----------------
 status, s = call("GET", f"/clubs/{CID}/stripe", token=member)
@@ -102,8 +110,25 @@ status, _ = call("POST", f"/clubs/{CID}/stripe/connect", {"return_to": "http://1
 check("T19: a member who isn't the secretary can't connect", status, 403)
 status, _ = call("POST", f"/clubs/{CID}/stripe/disconnect", {}, member)
 check("nor disconnect", status, 403)
+status, _ = call("POST", f"/clubs/{CID}/stripe/refresh", {}, member)
+check("nor ask Stripe again", status, 403)
+
+# The apps call the same routes as the website (plan §4.6), so the check that
+# counts is this one on the server, not which buttons a screen draws.
+for who, tok in (("treasurer", treasurer), ("captain", captain), ("outsider", outsider)):
+    _, s = call("GET", f"/clubs/{CID}/stripe", token=tok)
+    if who != "outsider":
+        check(f"a {who} is not offered the buttons", s["can_manage"], False)
+    for action, body in (("connect", {}), ("refresh", {}), ("disconnect", {})):
+        status, _ = call("POST", f"/clubs/{CID}/stripe/{action}", body, tok)
+        check(f"a {who} can't {action} (app or website)", status, 403)
+
 status, _ = call("POST", f"/clubs/{CID}/stripe/connect", {"return_to": "http://127.0.0.1:7311"}, sec)
 check("with no Stripe key here, connecting says cards are off", status, 409)
+status, _ = call("POST", f"/clubs/{CID}/stripe/connect", {}, sec)
+check("so does the app's connect, which names no website", status, 409)
+status, s = call("POST", f"/clubs/{CID}/stripe/refresh", {}, sec)
+check("the secretary can ask Stripe again", (status, s["can_manage"]), (200, True))
 
 # Stand in for Stripe having opened the club's account.
 ACCT, OTHER = f"acct_smoke{STAMP}a", f"acct_smoke{STAMP}b"
@@ -182,6 +207,11 @@ check("and the secretary is told", notes, "1")
 sql(f"UPDATE clubs SET stripe_account_id = '{ACCT}', stripe_charges_enabled = TRUE WHERE id = '{CID}'")
 status, s = call("POST", f"/clubs/{CID}/stripe/disconnect", {}, sec)
 check("T20: the secretary can disconnect", (status, s["state"]), (200, "not_connected"))
+# Each disconnect counts towards the key the next account is opened with, so
+# connecting again opens a new account rather than Stripe replaying the old.
+disconnects = sql(f"SELECT COUNT(*) FROM club_payment_audit "
+                  f"WHERE club_id = '{CID}' AND action = 'stripe_disconnect'")
+check("both disconnects are counted for the next connection", disconnects, "2")
 
 print()
 if failures:

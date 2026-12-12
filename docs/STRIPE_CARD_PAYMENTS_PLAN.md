@@ -83,9 +83,12 @@ design, `CLUB_PAYMENTS_V2_PLAN.md`), the shop, and refunds from inside the app o
 
 Every phase follows these. A reviewer should reject any change that breaks one.
 
-1. **Payments happen on the website only.** No iPhone or Android build may open a Stripe page,
-   embed a card form, include the Stripe SDK, call a `/pay` route, or show a Pay button. The apps
-   only *read* whether something is paid.
+1. **Payments happen on the website only.** No iPhone or Android build may open a Stripe
+   *payment* page, embed a card form, include the Stripe SDK, call a `/pay` route, or show a Pay
+   button. The apps only *read* whether something is paid. **One exception (owner decision
+   2026-12-12, §4.6):** the club **secretary** may open Stripe's *account onboarding* page from
+   the app, in the system browser, to set up, finish or disconnect the club's own Stripe account.
+   That is setting up a merchant, not buying anything; members still never pay in the app.
 2. **The webhook is the only thing that marks money as paid.** No page or "success" redirect ever
    sets a ticket to paid. Coming back from Stripe only makes the page *ask the server again*.
 3. **The amount always comes from the server.** The website sends a ticket or entry id, never a
@@ -171,8 +174,9 @@ store review to question.
 5. Refunds, payouts, receipts and disputes: the club manages these in **its own Stripe
    dashboard**. The website shows a link to it.
 
-**In the apps:** club settings shows the same green / amber / grey status, read only, with the
-note "Manage card payments on gullycricket.app". No Connect or Disconnect button.
+**In the apps:** every member sees the same green / amber / grey status. Since 2026-12-12 the
+**secretary** also gets Connect / Finish setup / Disconnect there (§4.6); everyone else still
+sees it read only.
 
 ### 4.2 The type of Stripe connection, and why it's the safe choice
 
@@ -216,6 +220,27 @@ own. Payments are made *on the club's account* (merchant of record = the club).
 
 - Club settings "Payments" card with Connect, Finish setup, Disconnect and a link to the Stripe
   dashboard. Strings in `en` and `pa`.
+
+### 4.6 Secretary sets up Stripe from the apps too (owner decision 2026-12-12)
+
+**Requirement:** every club connects its own Stripe account independently; only its secretary
+can do it, on the website **or** in the iPhone / Android app. Member card payments stay
+website-only.
+
+**Decisions:** mobile onboarding and disconnect approved for the secretary only. Stripe's hosted
+onboarding is enough for clubs that already use Stripe (the secretary signs in with their
+existing Stripe login and reuses their business details); no OAuth flow. No club-level secret
+keys, ever. Platform keys stay in Vault. No production deploy or live mode without the owner.
+
+| # | Change |
+|---|---|
+| M1 | **Server:** no new routes. `connect`, `refresh` and `disconnect` already check `require_secretary` server-side; the apps call the same routes. |
+| M2 | **Server fix:** the account-creation idempotency key was `connect.v2.{club}.{user}`, so a reconnect within Stripe's 24 h idempotency window brought back the account just disconnected. The key now also carries how many times the club has disconnected, so every new connect after a disconnect opens a new account, while a double click still opens one. |
+| M3 | **iPhone:** in club admin, when `can_manage` is true: *Connect Stripe* / *Finish setup on Stripe* / *Disconnect* (with a confirm). Connect opens Stripe's page in `SFSafariViewController` (Safari inside the app; no Stripe SDK, the app never sees what is typed); when it closes, or the app comes back to the foreground, the app calls `refresh`. A guard test keeps that Safari view to this one screen. Members keep the read-only status. |
+| M4 | **Android:** the same, opening Stripe's page in the system browser (an `ACTION_VIEW` intent, no new dependency), and refreshing on resume. |
+| M5 | Return URL stays the website's card-payments page: the app sends no `return_to`, so the server falls back to the brand's own website. No new deep links or return-URL rules. |
+| M6 | **Tests:** smoke — member and treasurer get 403 on connect / refresh / disconnect, secretary 200, status `can_manage` false for members; unit test for the reconnect idempotency key; iOS and Android unit tests that the buttons show for the secretary only and per state. |
+| M7 | **Rollout:** int for Gully Cricket and Fishers, each tested on its own; then test → acc → prod **only with the owner's approval**. Live mode stays off until the owner says so. |
 
 ## 5. Phase 0 — Stripe platform account and keys (owner, before any code)
 
@@ -361,7 +386,8 @@ the pay/return page; the existing payment smoke scripts extended for the connect
 
 ### Out of scope (separate decisions)
 
-- Any payment inside the iPhone or Android apps (owner decision: website only).
+- Any payment inside the iPhone or Android apps (owner decision: website only). The secretary's
+  Stripe *account setup* in the apps is in scope (§4.6).
 - Card payments for club fees, nets, passes and group fees (bank transfer by design today).
 - Shop checkout.
 - Refunds from inside the website (clubs refund in their own Stripe dashboard).
