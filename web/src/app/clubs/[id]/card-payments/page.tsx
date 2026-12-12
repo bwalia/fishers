@@ -38,8 +38,10 @@ export default function CardPaymentsPage() {
   const load = useCallback(async () => {
     if (!authed || !clubId) return;
     try {
-      // Back from Stripe's page: ask Stripe how the account is now rather than
-      // wait for its webhook, so the secretary sees the result straight away.
+      // Ask Stripe how the account is now rather than wait for its webhook,
+      // so the secretary sees the result straight away: when they come back
+      // from Stripe's page, and whenever the account still waits on details.
+      // Stripe may have finished checking since; a reload should show that.
       const url = new URL(window.location.href);
       const back = url.searchParams.get("stripe");
       if (back) {
@@ -47,7 +49,8 @@ export default function CardPaymentsPage() {
         window.history.replaceState({}, "", url.toString());
       }
       const s = await api<Status>("GET", `/clubs/${clubId}/stripe`);
-      if (back && s.can_manage && s.state !== "not_connected") {
+      const recheck = back ? s.state !== "not_connected" : s.state === "needs_details";
+      if (s.can_manage && recheck) {
         setStatus(await api<Status>("POST", `/clubs/${clubId}/stripe/refresh`, {}));
       } else {
         setStatus(s);
