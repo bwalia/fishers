@@ -2,8 +2,9 @@
 //! and entry fees go straight to the club. See
 //! `docs/STRIPE_CARD_PAYMENTS_PLAN.md` §4.
 //!
-//! Connecting and disconnecting happen on the website only, and only the
-//! secretary may do either. The apps read the status and nothing more.
+//! Only the secretary may connect or disconnect, on the website or in the
+//! apps (`docs/STRIPE_CARD_PAYMENTS_PLAN.md` §4.6); every route below checks
+//! it here, whatever the screen showed. Other members read the status only.
 //!
 //! The money is never ours: charges are opened on the club's account. The
 //! fraud worth stopping is somebody quietly swapping the club's account for
@@ -97,9 +98,10 @@ async fn connect(
             let email = users_repo::find_by_id(&state.pool, auth.user_id)
                 .await?
                 .and_then(|u| u.email);
+            let disconnects = connect_repo::disconnects(&state.pool, club_id).await?;
             let account = state
                 .stripe
-                .create_connected_account(club_id, auth.user_id, email.as_deref())
+                .create_connected_account(club_id, auth.user_id, disconnects, email.as_deref())
                 .await
                 .map_err(|e| ApiError::unavailable(e.to_string()))?;
             if !connect_repo::connect(&state.pool, club_id, &account, auth.user_id).await? {

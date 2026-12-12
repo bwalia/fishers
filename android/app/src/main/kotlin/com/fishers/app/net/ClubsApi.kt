@@ -9,6 +9,8 @@ import com.fishers.app.clubs.ClubPlan
 import com.fishers.app.clubs.ClubRoleInfo
 import com.fishers.app.clubs.ClubSettings
 import com.fishers.app.clubs.ClubStripe
+import com.fishers.app.clubs.StripeConnectBody
+import com.fishers.app.clubs.StripeOnboardingLink
 import com.fishers.app.clubs.CreateClubBody
 import com.fishers.app.clubs.CreateInviteBody
 import com.fishers.app.clubs.CreateTeamBody
@@ -58,12 +60,23 @@ interface ClubsApi {
     suspend fun plan(@Path("id") clubId: String): ClubPlan
 
     /**
-     * Whether the club takes card payments through its own Stripe account,
-     * read only. Connecting, finishing and disconnecting are on the website:
-     * the app never takes or sets up a payment. 404 from an API from before it.
+     * Whether the club takes card payments through its own Stripe account.
+     * 404 from an API from before it.
      */
     @GET("clubs/{id}/stripe")
     suspend fun stripe(@Path("id") clubId: String): ClubStripe
+
+    /** Secretary only (403 for anyone else): Stripe's onboarding page for the club's own account. */
+    @POST("clubs/{id}/stripe/connect")
+    suspend fun connectStripe(@Path("id") clubId: String, @Body body: StripeConnectBody): StripeOnboardingLink
+
+    /** Secretary only: ask Stripe how the club's account is now. */
+    @POST("clubs/{id}/stripe/refresh")
+    suspend fun refreshStripe(@Path("id") clubId: String): ClubStripe
+
+    /** Secretary only: stop taking cards into the club's account. Every officer is told. */
+    @POST("clubs/{id}/stripe/disconnect")
+    suspend fun disconnectStripe(@Path("id") clubId: String): ClubStripe
 
     /** What this deployment lets a club be started in. No auth needed. */
     @GET("sports")

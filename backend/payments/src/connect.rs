@@ -70,6 +70,20 @@ fn v2_account_body(club_id: Uuid, email: Option<&str>, country: &str) -> Value {
     body
 }
 
+/// The key that opens a club's account. Stripe replays the first answer to a
+/// key for 24 hours, so a key of only the club and the secretary would hand
+/// back the account the club had just disconnected. Counting disconnects
+/// makes each connection after one a fresh account, and keeps a double click
+/// on the same connection to one account. Before any disconnect the key is
+/// the one used since accounts were first opened.
+pub fn account_idempotency_key(club_id: Uuid, by: Uuid, disconnects: i64) -> String {
+    if disconnects <= 0 {
+        format!("connect.v2.{club_id}.{by}")
+    } else {
+        format!("connect.v2.{club_id}.{by}.{disconnects}")
+    }
+}
+
 /// What Stripe says about a connected account, cut down to what a committee
 /// needs to see.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,12 +196,14 @@ impl StripeClient {
     /// [`V2_ACCOUNTS_URL`]). The club fills it in on Stripe's
     /// page afterwards; all we send is enough for Stripe to label it.
     ///
-    /// The idempotency key is the club and the person connecting, so a double
-    /// click is one account, not two.
+    /// The idempotency key is the club, the person connecting and how many
+    /// times the club has disconnected (see [`account_idempotency_key`]), so a
+    /// double click is one account, not two.
     pub async fn create_connected_account(
         &self,
         club_id: Uuid,
         by: Uuid,
+        disconnects: i64,
         email: Option<&str>,
     ) -> anyhow::Result<String> {
         let Some(key) = self.secret_key.as_deref() else {
@@ -198,7 +214,7 @@ impl StripeClient {
             .post(self.url(V2_ACCOUNTS_URL))
             .bearer_auth(key)
             .header("Stripe-Version", V2_VERSION)
-            .header("Idempotency-Key", format!("connect.v2.{club_id}.{by}"))
+            .header("Idempotency-Key", account_idempotency_key(club_id, by, disconnects))
             .timeout(std::time::Duration::from_secs(STRIPE_TIMEOUT_SECS))
             .json(&v2_account_body(club_id, email, &connect_country()))
             .send()
@@ -325,6 +341,23 @@ mod tests {
             ConnectedAccount::from_stripe(&json!({ "id": "cus_1" })),
             None
         );
+    }
+
+    #[test]
+    fn reconnecting_after_a_disconnect_opens_a_new_account() {
+        let club = Uuid::new_v4();
+        let by = Uuid::new_v4();
+        // The first connection keeps the key it always had.
+        assert_eq!(account_idempotency_key(club, by, 0), format!("connect.v2.{club}.{by}"));
+        // A double click is one account.
+        assert_eq!(account_idempotency_key(club, by, 0), account_idempotency_key(club, by, 0));
+        assert_eq!(account_idempotency_key(club, by, 2), account_idempotency_key(club, by, 2));
+        // Each disconnect makes the next connection a new key.
+        assert_ne!(account_idempotency_key(club, by, 0), account_idempotency_key(club, by, 1));
+        assert_ne!(account_idempotency_key(club, by, 1), account_idempotency_key(club, by, 2));
+        // Another club, or another secretary, never shares one.
+        assert_ne!(account_idempotency_key(club, by, 0), account_idempotency_key(Uuid::new_v4(), by, 0));
+        assert_ne!(account_idempotency_key(club, by, 0), account_idempotency_key(club, Uuid::new_v4(), 0));
     }
 
     #[test]
