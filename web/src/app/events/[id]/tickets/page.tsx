@@ -258,6 +258,7 @@ export default function TicketsPage({ params }: { params: Promise<{ id: string }
                       key={ticket.id}
                       ticket={ticket}
                       busy={busy !== null}
+                      canMarkPaid={booking.can_mark_paid === true}
                       onPaid={(method) =>
                         act(
                           ticket.id,
@@ -305,10 +306,13 @@ export default function TicketsPage({ params }: { params: Promise<{ id: string }
 function TicketRow({
   ticket,
   busy,
+  canMarkPaid,
   onPaid,
 }: {
   ticket: EventTicket;
   busy: boolean;
+  /// Only organisers record cash and transfers; the server refuses anyone else.
+  canMarkPaid: boolean;
   onPaid: (method: "cash" | "transfer") => void;
 }) {
   const t = useT();
@@ -331,7 +335,7 @@ function TicketRow({
         <span className={`tag ${ticket.status === "paid" ? "" : "grey"}`}>{ticket.status}</span>
         {/* Cash at the door is how most club events are actually paid for.
             Whoever is collecting needs to record it without a card reader. */}
-        {ticket.status === "reserved" && (
+        {canMarkPaid && ticket.status === "reserved" && (
           <>
             <button className="btn ghost sm" type="button" disabled={busy}
                     onClick={() => onPaid("cash")}>

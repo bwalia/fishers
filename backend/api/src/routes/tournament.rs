@@ -958,10 +958,16 @@ async fn list_tickets(
     }
 
     let summary: TicketSummary = tournament_repo::ticket_summary(&state.pool, id).await?;
+    // The same test `mark_paid` makes, so the website offers Cash and Transfer
+    // only to the people the server will let use them.
+    let can_mark_paid = require_organiser(&state, event.club_id, auth.user_id)
+        .await
+        .is_ok();
     Ok(Json(json!({
         "summary": summary,
         "tickets": tickets,
         "can_see_everyone": member,
+        "can_mark_paid": can_mark_paid,
         // Whether the website shows a card button for this club's events.
         "cards_enabled": club_takes_cards(&state, event.club_id).await?,
     })))
