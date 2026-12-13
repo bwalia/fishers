@@ -149,6 +149,10 @@ struct BillingDetails {
 
 #[derive(Deserialize, Default)]
 struct PaymentMethodDetails {
+    /// How the payer paid: `card`, or `link` when they used details saved with
+    /// Stripe's Link. A Link payment carries no `card` at all.
+    #[serde(rename = "type", default)]
+    kind: Option<String>,
     #[serde(default)]
     card: Option<CardDetails>,
 }
@@ -302,22 +306,7 @@ async fn webhook(
     // the payer's email — and no status we act on. Recorded and done with.
     if matches!(event.kind.as_deref(), Some("charge.succeeded" | "charge.updated" | "charge.failed")) {
         if let Some(id) = payment_id {
-            let c = object.map(|o| &o.charge);
-            let detail = payments_repo::ChargeDetail {
-                receipt_url: c.and_then(|c| c.receipt_url.as_deref()),
-                payer_email: c
-                    .and_then(|c| c.billing_details.as_ref())
-                    .and_then(|b| b.email.as_deref()),
-                card_brand: c
-                    .and_then(|c| c.payment_method_details.as_ref())
-                    .and_then(|d| d.card.as_ref())
-                    .and_then(|card| card.brand.as_deref()),
-                card_last4: c
-                    .and_then(|c| c.payment_method_details.as_ref())
-                    .and_then(|d| d.card.as_ref())
-                    .and_then(|card| card.last4.as_deref()),
-                failure_reason: c.and_then(|c| c.failure_message.as_deref()),
-            };
+            let detail = charge_detail(object);
             if let Err(error) = payments_repo::record_charge_detail(&state.pool, id, &detail).await {
                 warn!(%error, "could not record what a payment was");
             }
@@ -400,6 +389,30 @@ async fn webhook(
     ))
 }
 
+/// What a `charge.*` event says the payment was.
+fn charge_detail(object: Option<&StripeObject>) -> payments_repo::ChargeDetail<'_> {
+    let c = object.map(|o| &o.charge);
+    payments_repo::ChargeDetail {
+        receipt_url: c.and_then(|c| c.receipt_url.as_deref()),
+        payer_email: c
+            .and_then(|c| c.billing_details.as_ref())
+            .and_then(|b| b.email.as_deref()),
+        // The card's brand, or failing a card, how they paid (`link`),
+        // so a treasurer can still tell what the payment was.
+        card_brand: c.and_then(|c| c.payment_method_details.as_ref()).and_then(|d| {
+            d.card
+                .as_ref()
+                .and_then(|card| card.brand.as_deref())
+                .or(d.kind.as_deref())
+        }),
+        card_last4: c
+            .and_then(|c| c.payment_method_details.as_ref())
+            .and_then(|d| d.card.as_ref())
+            .and_then(|card| card.last4.as_deref()),
+        failure_reason: c.and_then(|c| c.failure_message.as_deref()),
+    }
+}
+
 /// `account.updated` keeps a club's flags in step with Stripe;
 /// `account.application.deauthorized` means the club revoked our access from
 /// Stripe's side, so its card button goes and the committee is told.
@@ -440,5 +453,63 @@ async fn account_changed(
             .await;
             Ok(Json(serde_json::json!({ "received": true, "acted": true })))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn object(charge: serde_json::Value) -> StripeObject {
+        serde_json::from_value(charge).expect("a charge object")
+    }
+
+    #[test]
+    fn a_card_payment_keeps_its_brand_and_last_four() {
+        let o = object(serde_json::json!({
+            "id": "ch_1",
+            "receipt_url": "https://pay.stripe.com/receipts/x",
+            "billing_details": { "email": "payer@example.com" },
+            "payment_method_details": { "type": "card", "card": { "brand": "visa", "last4": "4242" } }
+        }));
+        let d = charge_detail(Some(&o));
+        assert_eq!(d.card_brand, Some("visa"));
+        assert_eq!(d.card_last4, Some("4242"));
+        assert_eq!(d.payer_email, Some("payer@example.com"));
+        assert_eq!(d.receipt_url, Some("https://pay.stripe.com/receipts/x"));
+    }
+
+    // The shape Stripe sent for the first card payment on INT: paid with
+    // details saved in Link, so there is no `card` to read.
+    #[test]
+    fn a_link_payment_is_recorded_as_link() {
+        let o = object(serde_json::json!({
+            "id": "ch_2",
+            "payment_method_details": { "type": "link", "link": {} }
+        }));
+        let d = charge_detail(Some(&o));
+        assert_eq!(d.card_brand, Some("link"));
+        assert_eq!(d.card_last4, None);
+    }
+
+    #[test]
+    fn a_wallet_card_still_reads_as_the_card() {
+        let o = object(serde_json::json!({
+            "id": "ch_3",
+            "payment_method_details": {
+                "type": "card",
+                "card": { "brand": "mastercard", "last4": "4444", "wallet": { "type": "apple_pay" } }
+            }
+        }));
+        let d = charge_detail(Some(&o));
+        assert_eq!(d.card_brand, Some("mastercard"));
+        assert_eq!(d.card_last4, Some("4444"));
+    }
+
+    #[test]
+    fn no_charge_records_nothing() {
+        let d = charge_detail(None);
+        assert_eq!(d.card_brand, None);
+        assert_eq!(d.receipt_url, None);
     }
 }
