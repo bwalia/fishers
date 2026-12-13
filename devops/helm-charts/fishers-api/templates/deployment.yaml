@@ -26,6 +26,11 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.vault.enabled }}
+      # Only with Vault on: the API's own identity, for per-club Stripe keys.
+      serviceAccountName: fishers-api
+      automountServiceAccountToken: false
+      {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
@@ -146,6 +151,26 @@ spec:
             - name: S3_PUBLIC_BASE
               value: {{ .Values.config.s3.publicBase | default (printf "https://%s/%s" (include "fishers-api.hostname" .) .Values.config.s3.bucket) | quote }}
             {{- end }}
+            {{- if .Values.vault.enabled }}
+            # Per-club Stripe keys: the API logs in to Vault with the projected
+            # token and reads <kvMount>/<kvPrefix>/clubs/<club_id>/stripe.
+            - name: VAULT_ADDR
+              value: {{ required "vault.addr is required when vault.enabled" .Values.vault.addr | quote }}
+            - name: VAULT_K8S_AUTH_PATH
+              value: {{ .Values.vault.authPath | default "kubernetes" | quote }}
+            - name: VAULT_K8S_ROLE
+              value: {{ include "fishers-api.vaultRole" . | quote }}
+            - name: VAULT_KV_MOUNT
+              value: {{ required "vault.kvMount is required when vault.enabled" .Values.vault.kvMount | quote }}
+            - name: VAULT_KV_PREFIX
+              value: {{ include "fishers-api.vaultKvPrefix" . | quote }}
+            - name: VAULT_TOKEN_PATH
+              value: /var/run/secrets/vault/token
+            {{- if .Values.vault.caCertSecret }}
+            - name: VAULT_CACERT
+              value: /var/run/secrets/vault/ca.crt
+            {{- end }}
+            {{- end }}
           # Everything at kv/fishers/<ring>/config: JWT_SECRET, S3 keys, VAPID,
           # and whichever optional integrations that ring has (Stripe,
           # Anthropic). A key added in the vault needs no chart change.
@@ -187,9 +212,32 @@ spec:
             # scratch area.
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.vault.enabled }}
+            - name: vault-token
+              mountPath: /var/run/secrets/vault
+              readOnly: true
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if .Values.vault.enabled }}
+        # A short-lived token only Vault accepts (audience), refreshed by the
+        # kubelet; plus Vault's CA when it is not publicly trusted.
+        - name: vault-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ .Values.vault.tokenAudience | default "vault" | quote }}
+                  expirationSeconds: {{ .Values.vault.tokenExpirationSeconds | default 3600 | int }}
+              {{- if .Values.vault.caCertSecret }}
+              - secret:
+                  name: {{ .Values.vault.caCertSecret | quote }}
+                  items:
+                    - key: {{ .Values.vault.caCertSecretKey | default "ca.crt" | quote }}
+                      path: ca.crt
+              {{- end }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

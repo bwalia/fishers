@@ -480,8 +480,18 @@ private struct PolicyForm: View {
             // Everyone reads the status. Only the secretary (the server's
             // `can_manage`) gets Connect / Finish / Disconnect, which open
             // Stripe's own page in the browser. Players still never pay here.
+            // The club's own Stripe key first (the default way), then
+            // Connect while the club isn't using a key.
             if let current = stripe {
-                ClubStripeSection(clubId: clubId, status: current, stripe: $stripe)
+                if let ownKey = current.ownKey {
+                    ClubOwnKeySection(
+                        clubId: clubId, ownKey: ownKey, canManage: current.canManage,
+                        reload: { stripe = try? await FishersAPI.clubStripe(clubId: clubId) }
+                    )
+                }
+                if current.showsConnect {
+                    ClubStripeSection(clubId: clubId, status: current, stripe: $stripe)
+                }
             }
 
             if let settings = store.settings {
@@ -660,7 +670,7 @@ private struct ClubStripeSection: View {
                 Text(failure).font(.caption).foregroundStyle(.red)
             }
         } header: {
-            Text(t("stripe.title"))
+            Text(status.ownKey?.available == true ? t("ownkey.or_connect") : t("stripe.title"))
         } footer: {
             footer
         }
@@ -745,6 +755,181 @@ private struct ClubStripeSection: View {
         case .connected: return FishersTheme.pitch
         case .needsDetails: return FishersTheme.maybe
         case .notConnected: return .secondary
+        }
+    }
+}
+
+/// The club's own Stripe key (docs/CLUB_OWN_STRIPE_KEY_PLAN.md §7). The
+/// secretary pastes a restricted key and confirms with their password, or a
+/// code if they have none. The key lives only in the sheet's field until it is
+/// sent, and is cleared whatever happens; the app never stores it.
+private struct ClubOwnKeySection: View {
+    let clubId: UUID
+    let ownKey: ClubOwnKey
+    let canManage: Bool
+    let reload: () async -> Void
+
+    enum Sheet: Identifiable {
+        case save, remove
+        var id: Int { self == .save ? 0 : 1 }
+    }
+
+    @State private var sheet: Sheet?
+
+    var body: some View {
+        Section {
+            Text(ownKey.statusLine)
+                .foregroundStyle(colour)
+            if canManage, let hint = ownKey.keyHint {
+                Text(t("ownkey.key_hint", vars: ["hint": hint]))
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(ownKey.actions(canManage: canManage), id: \.self) { action in
+                switch action {
+                case .add: Button(t("ownkey.add")) { sheet = .save }
+                case .replace: Button(t("ownkey.replace")) { sheet = .save }
+                case .remove: Button(t("ownkey.remove"), role: .destructive) { sheet = .remove }
+                }
+            }
+        } header: {
+            Text(t("ownkey.title"))
+        } footer: {
+            if !ownKey.available {
+                Text(t("ownkey.unavailable"))
+            } else if !canManage {
+                Text(t("ownkey.secretary_only"))
+            }
+        }
+        .sheet(item: $sheet, onDismiss: { Task { await reload() } }) { which in
+            OwnKeySheet(clubId: clubId, removing: which == .remove, takes: ownKey.takes)
+        }
+    }
+
+    private var colour: Color {
+        switch ownKey.state {
+        case .ok: return FishersTheme.pitch
+        case .invalid: return FishersTheme.maybe
+        case .notSet: return .secondary
+        }
+    }
+}
+
+private struct OwnKeySheet: View {
+    let clubId: UUID
+    let removing: Bool
+    let takes: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var key = ""
+    @State private var password = ""
+    @State private var code = ""
+    @State private var useCode = false
+    @State private var codeSentTo: String?
+    @State private var busy = false
+    @State private var failure: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if removing {
+                    Section { Text(t("ownkey.remove_confirm")) }
+                } else {
+                    Section {
+                        SecureField("\(takes)…", text: $key)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("own-key-input")
+                    } header: {
+                        Text(t("ownkey.key_label", vars: ["prefix": takes]))
+                    } footer: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(t("ownkey.step_open"))
+                            Text(t("ownkey.step_perms"))
+                            Text(t("ownkey.step_none"))
+                        }
+                    }
+                }
+                Section {
+                    if useCode {
+                        Button(codeSentTo == nil ? t("ownkey.send_code") : t("ownkey.send_again")) {
+                            Task { await sendCode() }
+                        }
+                        if let codeSentTo {
+                            Text(t("ownkey.code_sent", vars: ["to": codeSentTo]))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        TextField(t("ownkey.code_label"), text: $code)
+                            .keyboardType(.numberPad)
+                            .textContentType(.oneTimeCode)
+                    } else {
+                        SecureField(t("ownkey.password_label"), text: $password)
+                            .textContentType(.password)
+                            .accessibilityIdentifier("own-key-password")
+                    }
+                }
+                if let failure {
+                    Section { Text(failure).foregroundStyle(.red) }
+                }
+            }
+            .navigationTitle(removing ? t("ownkey.remove") : t("ownkey.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(t("ownkey.cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy {
+                        ProgressView()
+                    } else {
+                        Button(removing ? t("ownkey.remove") : t("ownkey.save")) {
+                            Task { await submit() }
+                        }
+                        .disabled(!ready)
+                    }
+                }
+            }
+            .interactiveDismissDisabled(busy)
+        }
+        .onDisappear { key = "" }
+    }
+
+    private var ready: Bool {
+        (removing || !key.trimmingCharacters(in: .whitespaces).isEmpty)
+            && (useCode ? code.count == 6 : !password.isEmpty)
+    }
+
+    private func sendCode() async {
+        busy = true
+        failure = nil
+        defer { busy = false }
+        do {
+            codeSentTo = try await FishersAPI.sendStepUpCode().sentTo
+        } catch {
+            failure = (error as? APIError)?.friendlyMessage ?? t("ownkey.could_not_send_code")
+        }
+    }
+
+    private func submit() async {
+        busy = true
+        failure = nil
+        // Never keep the key once it has been sent, whatever the answer.
+        defer { busy = false; key = "" }
+        do {
+            let token = try await FishersAPI.stepUp(
+                password: useCode ? nil : password, code: useCode ? code : nil
+            ).stepUpToken
+            if removing {
+                _ = try await FishersAPI.removeClubStripeKey(clubId: clubId, stepUp: token)
+            } else {
+                _ = try await FishersAPI.saveClubStripeKey(clubId: clubId, key: key, stepUp: token)
+            }
+            dismiss()
+        } catch let error as APIError where error.code == "no_password" {
+            useCode = true
+            failure = t("ownkey.no_password")
+        } catch {
+            failure = (error as? APIError)?.friendlyMessage ?? t("ownkey.could_not_save")
         }
     }
 }

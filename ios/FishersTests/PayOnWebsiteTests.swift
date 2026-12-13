@@ -174,4 +174,61 @@ final class PayOnWebsiteTests: XCTestCase {
         XCTAssertFalse(empty.canManage)
         XCTAssertFalse(empty.platformCards)
     }
+
+    // MARK: - The club's own Stripe key
+
+    private func status(_ json: String) throws -> ClubStripeStatus {
+        try JSONDecoder().decode(ClubStripeStatus.self, from: Data(json.utf8))
+    }
+
+    func testTheOwnKeyDecodesWithOnlyItsLastFour() throws {
+        let s = try status(#"""
+        {"state":"not_connected","can_manage":true,"platform_cards":false,"mode":"own_key",
+         "own_key":{"available":true,"state":"ok","account_name":"Riverside CC",
+                    "key_hint":"rk_test_…AbCd","takes":"rk_test_"}}
+        """#)
+        XCTAssertEqual(s.mode, "own_key")
+        XCTAssertFalse(s.showsConnect, "Connect is hidden while the club uses its own key")
+        let k = try XCTUnwrap(s.ownKey)
+        XCTAssertEqual(k.state, .ok)
+        XCTAssertEqual(k.keyHint, "rk_test_…AbCd")
+        XCTAssertEqual(k.statusLine, t("ownkey.in_use_named", vars: ["name": "Riverside CC"]))
+    }
+
+    func testOnlyTheSecretaryGetsKeyButtons() {
+        let none = ClubOwnKey(available: true, state: .notSet)
+        XCTAssertEqual(none.actions(canManage: true), [.add])
+        XCTAssertEqual(none.actions(canManage: false), [])
+        let set = ClubOwnKey(available: true, state: .ok, keyHint: "rk_test_…AbCd")
+        XCTAssertEqual(set.actions(canManage: true), [.replace, .remove])
+        XCTAssertEqual(set.actions(canManage: false), [])
+        let broken = ClubOwnKey(available: true, state: .invalid)
+        XCTAssertEqual(broken.actions(canManage: true), [.replace, .remove])
+    }
+
+    func testNoKeyButtonsWhereTheServerKeepsNoKeys() {
+        XCTAssertEqual(ClubOwnKey(available: false, state: .notSet).actions(canManage: true), [])
+    }
+
+    func testAnOlderServerWithoutOwnKeysStillShowsConnect() throws {
+        let s = try status(#"{"state":"connected","can_manage":true,"platform_cards":true}"#)
+        XCTAssertNil(s.ownKey)
+        XCTAssertTrue(s.showsConnect)
+    }
+
+    /// The key is typed into a secure field and sent; nothing in the app may
+    /// keep it. This reads the source for the obvious ways to store it.
+    func testTheKeyIsNeverStored() throws {
+        let view = try String(
+            contentsOf: appSources.appendingPathComponent("Views/Clubs/ClubAdminView.swift"),
+            encoding: .utf8
+        )
+        let sheet = try XCTUnwrap(view.range(of: "private struct OwnKeySheet")).lowerBound
+        let body = String(view[sheet...])
+        for banned in ["UserDefaults", "@AppStorage", "Keychain", "@SceneStorage", "print("] {
+            XCTAssertFalse(body.contains(banned), "the key sheet must not use \(banned)")
+        }
+        XCTAssertTrue(body.contains("SecureField(\"\\(takes)…\", text: $key)"), "the key field is a SecureField")
+    }
 }
+

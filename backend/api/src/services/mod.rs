@@ -16,3 +16,4 @@ pub mod google;
 pub mod sports;
 pub mod payout_crypto;
 pub mod pay_links;
+pub mod vault;

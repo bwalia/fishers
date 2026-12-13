@@ -56,18 +56,29 @@ async fn status(
     require_club_member(&state, club_id, auth.user_id).await?;
     let can_manage = require_secretary(&state, club_id, auth.user_id).await.is_ok();
     let club = load(&state, club_id).await?;
-    Ok(Json(reply(&state, &club, can_manage)))
+    Ok(Json(reply(&state, &club, own_key(&state, club_id).await?.as_ref(), can_manage)))
 }
 
-fn reply(state: &AppState, club: &connect_repo::ClubStripe, can_manage: bool) -> serde_json::Value {
+fn reply(
+    state: &AppState,
+    club: &connect_repo::ClubStripe,
+    own: Option<&fishers_db::repos::club_own_key::OwnKey>,
+    can_manage: bool,
+) -> serde_json::Value {
     let platform_cards = state.stripe.is_configured();
+    let own_ok = state.vault.enabled() && own.is_some_and(|k| k.chargeable_account().is_some());
+    let connect_ok = platform_cards && club.chargeable_account().is_some();
     json!({
+        // How the club takes cards: `own_key` (the default), `connect`, or `none`.
+        "mode": if own.is_some_and(|k| k.account_id.is_some()) { "own_key" }
+                else if club.stripe_account_id.is_some() { "connect" } else { "none" },
+        "own_key": own.map(|k| super::club_stripe_key::own_key_json(state, k, can_manage)),
         "state": club.state(),
         "account_name": club.stripe_account_name,
         "connected_at": club.stripe_connected_at,
         "details_submitted": club.stripe_details_submitted,
         // Whether a member of this club sees a card button right now.
-        "cards_enabled": platform_cards && club.chargeable_account().is_some(),
+        "cards_enabled": own_ok || connect_ok,
         "platform_cards": platform_cards,
         "can_manage": can_manage,
         // Only the secretary is sent where the club's own dashboard is.
@@ -85,6 +96,12 @@ async fn connect(
     Json(body): Json<ConnectBody>,
 ) -> ApiResult<Json<serde_json::Value>> {
     require_secretary(&state, club_id, auth.user_id).await?;
+    if own_key(&state, club_id).await?.is_some_and(|k| k.account_id.is_some()) {
+        return Err(ApiError::conflict(
+            "This club takes cards with its own Stripe key. Remove the key first to connect an account instead.",
+        )
+        .with_code("own_key_in_use"));
+    }
     if !state.stripe.is_configured() {
         return Err(ApiError::conflict(
             "Card payments are not switched on for this website yet",
@@ -159,7 +176,7 @@ async fn refresh(
         .await?;
         club = load(&state, club_id).await?;
     }
-    Ok(Json(reply(&state, &club, true)))
+    Ok(Json(reply(&state, &club, own_key(&state, club_id).await?.as_ref(), true)))
 }
 
 /// Stop taking cards into the club's account. Payments already taken stay in
@@ -184,7 +201,7 @@ async fn disconnect(
         .await;
     }
     let club = load(&state, club_id).await?;
-    Ok(Json(reply(&state, &club, true)))
+    Ok(Json(reply(&state, &club, own_key(&state, club_id).await?.as_ref(), true)))
 }
 
 /// Tickets and entry fees the caller has to pay, on the website. The apps send
@@ -233,4 +250,8 @@ pub(crate) async fn tell_officers(
             )
             .await;
     }
+}
+
+async fn own_key(state: &AppState, club_id: Uuid) -> ApiResult<Option<fishers_db::repos::club_own_key::OwnKey>> {
+    Ok(fishers_db::repos::club_own_key::for_club(&state.pool, club_id).await?)
 }

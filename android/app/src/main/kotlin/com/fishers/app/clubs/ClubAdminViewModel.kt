@@ -33,6 +33,8 @@ data class ClubAdminState(
     /** Stripe's onboarding page to open in the browser, once; the screen clears it. */
     val stripeOnboarding: String? = null,
     val stripeBusy: Boolean = false,
+    /** The add / replace / remove dialog for the club's own Stripe key. */
+    val ownKey: OwnKeyForm = OwnKeyForm(),
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val isChasing: Boolean = false,
@@ -120,6 +122,62 @@ class ClubAdminViewModel(
     fun disconnectStripe() = stripeCall(t("cardpay.could_not_disconnect")) {
         val fresh = api.disconnectStripe(clubId)
         _state.update { it.copy(stripe = fresh) }
+    }
+
+    // ---- the club's own Stripe key (docs/CLUB_OWN_STRIPE_KEY_PLAN.md §7) ----
+
+    fun openOwnKey(action: OwnKeyAction) = _state.update { it.copy(ownKey = OwnKeyForm(open = action)) }
+
+    fun closeOwnKey() = _state.update { it.copy(ownKey = OwnKeyForm()) }
+
+    fun sendStepUpCode() {
+        val form = _state.value.ownKey
+        if (form.busy) return
+        viewModelScope.launch {
+            _state.update { it.copy(ownKey = it.ownKey.copy(busy = true, error = null)) }
+            runCatching { api.sendStepUpCode() }
+                .onSuccess { sent -> _state.update { it.copy(ownKey = it.ownKey.copy(busy = false, codeSentTo = sent.sentTo)) } }
+                .onFailure { e ->
+                    val why = refusalOf(e)?.message ?: t("ownkey.could_not_send_code")
+                    _state.update { it.copy(ownKey = it.ownKey.copy(busy = false, error = why)) }
+                }
+        }
+    }
+
+    /**
+     * Re-authenticate, then save or remove. The key is only a parameter here:
+     * it is never put in state, so nothing keeps it once this returns.
+     */
+    fun submitOwnKey(key: String, password: String, code: String) {
+        val form = _state.value.ownKey
+        val action = form.open ?: return
+        if (form.busy) return
+        viewModelScope.launch {
+            _state.update { it.copy(ownKey = it.ownKey.copy(busy = true, error = null)) }
+            runCatching {
+                val token = api.stepUp(
+                    if (form.useCode) StepUpBody(code = code.trim()) else StepUpBody(password = password)
+                ).stepUpToken
+                if (action == OwnKeyAction.Remove) {
+                    api.removeStripeKey(clubId, token)
+                } else {
+                    api.saveStripeKey(clubId, token, ClubStripeKeyBody(key.trim()))
+                }
+                api.stripe(clubId)
+            }.onSuccess { fresh ->
+                _state.update { it.copy(stripe = fresh, ownKey = OwnKeyForm()) }
+            }.onFailure { e ->
+                val why = refusalOf(e)
+                val noPassword = why?.code == "no_password"
+                _state.update {
+                    it.copy(ownKey = it.ownKey.copy(
+                        busy = false,
+                        useCode = it.ownKey.useCode || noPassword,
+                        error = if (noPassword) t("ownkey.no_password") else why?.message ?: t("ownkey.could_not_save"),
+                    ))
+                }
+            }
+        }
     }
 
     private fun stripeCall(failed: String, call: suspend () -> Unit) {
@@ -246,3 +304,13 @@ class ClubAdminViewModel(
         const val MAX_REMINDERS = 10
     }
 }
+
+/** The own-key dialog: which action is open, and how it is going. Never the key. */
+data class OwnKeyForm(
+    val open: OwnKeyAction? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+    /** No password on the account: confirm with a code instead. */
+    val useCode: Boolean = false,
+    val codeSentTo: String? = null,
+)

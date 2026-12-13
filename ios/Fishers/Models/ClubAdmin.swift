@@ -430,6 +430,10 @@ struct ClubStripeStatus: Decodable, Equatable {
     let cardsEnabled: Bool
     let platformCards: Bool
     let canManage: Bool
+    /// `own_key` | `connect` | `none`: how the club takes cards.
+    let mode: String
+    /// The club's own Stripe key, the default way. Absent from older servers.
+    let ownKey: ClubOwnKey?
 
     enum CodingKeys: String, CodingKey {
         case state
@@ -438,17 +442,25 @@ struct ClubStripeStatus: Decodable, Equatable {
         case cardsEnabled = "cards_enabled"
         case platformCards = "platform_cards"
         case canManage = "can_manage"
+        case mode
+        case ownKey = "own_key"
     }
 
     init(state: State, accountName: String? = nil, connectedAt: String? = nil,
-         cardsEnabled: Bool = false, platformCards: Bool = false, canManage: Bool = false) {
+         cardsEnabled: Bool = false, platformCards: Bool = false, canManage: Bool = false,
+         mode: String = "none", ownKey: ClubOwnKey? = nil) {
         self.state = state
         self.accountName = accountName
         self.connectedAt = connectedAt
         self.cardsEnabled = cardsEnabled
         self.platformCards = platformCards
         self.canManage = canManage
+        self.mode = mode
+        self.ownKey = ownKey
     }
+
+    /// Connect is shown only while the club isn't using its own key.
+    var showsConnect: Bool { mode != "own_key" }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -460,6 +472,8 @@ struct ClubStripeStatus: Decodable, Equatable {
         cardsEnabled = ((try? c.decodeIfPresent(Bool.self, forKey: .cardsEnabled)) ?? nil) ?? false
         platformCards = ((try? c.decodeIfPresent(Bool.self, forKey: .platformCards)) ?? nil) ?? false
         canManage = ((try? c.decodeIfPresent(Bool.self, forKey: .canManage)) ?? nil) ?? false
+        mode = ((try? c.decodeIfPresent(String.self, forKey: .mode)) ?? nil) ?? "none"
+        ownKey = (try? c.decodeIfPresent(ClubOwnKey.self, forKey: .ownKey)) ?? nil
     }
 
     /// The one line the secretary reads. Connected without a name from
@@ -498,6 +512,83 @@ extension ClubStripeStatus {
         case .connected: return [.disconnect]
         }
     }
+}
+
+/// The club's own restricted Stripe key, as the server describes it. Never
+/// the key: at most its last four, and only to the secretary.
+/// See docs/CLUB_OWN_STRIPE_KEY_PLAN.md §7.
+struct ClubOwnKey: Decodable, Equatable {
+    enum State: String {
+        case notSet = "not_set"
+        case ok
+        case invalid
+    }
+
+    /// Whether this server can keep clubs' keys at all (Vault configured).
+    let available: Bool
+    let state: State
+    let accountName: String?
+    /// `rk_test_…1234`, for the secretary only.
+    let keyHint: String?
+    /// `rk_test_` or `rk_live_`: which keys this server takes.
+    let takes: String
+
+    enum CodingKeys: String, CodingKey {
+        case available, state, takes
+        case accountName = "account_name"
+        case keyHint = "key_hint"
+    }
+
+    init(available: Bool, state: State, accountName: String? = nil,
+         keyHint: String? = nil, takes: String = "rk_test_") {
+        self.available = available
+        self.state = state
+        self.accountName = accountName
+        self.keyHint = keyHint
+        self.takes = takes
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = ((try? c.decodeIfPresent(Bool.self, forKey: .available)) ?? nil) ?? false
+        let raw = (try? c.decodeIfPresent(String.self, forKey: .state)) ?? nil
+        state = raw.flatMap(State.init(rawValue:)) ?? .notSet
+        accountName = ((try? c.decodeIfPresent(String.self, forKey: .accountName)) ?? nil)?
+            .trimmingCharacters(in: .whitespaces).nilIfEmpty
+        keyHint = (try? c.decodeIfPresent(String.self, forKey: .keyHint)) ?? nil
+        takes = ((try? c.decodeIfPresent(String.self, forKey: .takes)) ?? nil) ?? "rk_test_"
+    }
+
+    var statusLine: String {
+        switch state {
+        case .ok:
+            if let accountName { return t("ownkey.in_use_named", vars: ["name": accountName]) }
+            return t("ownkey.in_use")
+        case .invalid: return t("ownkey.invalid")
+        case .notSet: return t("ownkey.not_set")
+        }
+    }
+
+    /// What the secretary can do here. Nothing for anyone else (the server
+    /// checks again), and nothing where this server keeps no keys.
+    enum Action: Equatable { case add, replace, remove }
+
+    func actions(canManage: Bool) -> [Action] {
+        guard canManage, available else { return [] }
+        return state == .notSet ? [.add] : [.replace, .remove]
+    }
+}
+
+/// `POST /auth/step-up`: proof the secretary re-entered their password (or a
+/// code) in the last ten minutes. Sent as `X-Step-Up`, never stored.
+struct StepUpToken: Decodable {
+    let stepUpToken: String
+    enum CodingKeys: String, CodingKey { case stepUpToken = "step_up_token" }
+}
+
+struct StepUpCodeSent: Decodable {
+    let sentTo: String
+    enum CodingKeys: String, CodingKey { case sentTo = "sent_to" }
 }
 
 /// `POST /clubs/{id}/stripe/connect`: Stripe's onboarding page for the club's

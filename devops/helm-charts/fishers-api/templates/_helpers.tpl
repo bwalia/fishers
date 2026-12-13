@@ -23,3 +23,25 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "fishers-api.dbSecret" -}}
 {{ .Values.db.owner }}.{{ .Values.db.clusterName }}.credentials.postgresql.acid.zalan.do
 {{- end -}}
+
+{{- /*
+  Vault, for per-club Stripe keys. Only called when vault.enabled.
+  brand comes from the brand overlay (tools/brand `helm`), env from values-<env>.yaml.
+*/ -}}
+{{- define "fishers-api.vaultKvPrefix" -}}
+{{- if .Values.vault.kvPrefix }}
+{{- .Values.vault.kvPrefix }}
+{{- else }}
+{{- if not (and .Values.brand .Values.env) }}{{- fail "vault.enabled needs `brand` and `env` (the brand overlay sets brand), or vault.kvPrefix and vault.role set explicitly." }}{{- end }}
+{{- printf "%s/%s" .Values.brand .Values.env }}
+{{- end }}
+{{- end -}}
+
+{{- define "fishers-api.vaultRole" -}}
+{{- if .Values.vault.role }}
+{{- .Values.vault.role }}
+{{- else }}
+{{- if not (and .Values.brand .Values.env) }}{{- fail "vault.enabled needs `brand` and `env` (the brand overlay sets brand), or vault.role set explicitly." }}{{- end }}
+{{- printf "%s-%s-api" .Values.brand .Values.env }}
+{{- end }}
+{{- end -}}

@@ -5,6 +5,7 @@ pub mod availability;
 pub mod billing;
 pub mod chat;
 pub mod club_payments;
+pub mod club_own_key;
 pub mod clubs;
 pub mod cricket;
 pub mod events;

@@ -485,11 +485,11 @@ pub(crate) fn hash_code(secret: &str, user_id: Uuid, channel: &str, target: &str
         .collect()
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-fn mask(channel: &str, target: &str) -> String {
+pub(crate) fn mask(channel: &str, target: &str) -> String {
     if channel == "email" {
         match target.split_once('@') {
             Some((local, domain)) => {

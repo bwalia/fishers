@@ -80,6 +80,10 @@ import com.fishers.app.clubs.ClubDetailViewModel
 import com.fishers.app.clubs.ClubMemberDetail
 import com.fishers.app.clubs.ClubPlan
 import com.fishers.app.clubs.ClubStripe
+import androidx.compose.ui.platform.testTag
+import com.fishers.app.clubs.OwnKeyForm
+import com.fishers.app.clubs.OwnKeyAction
+import com.fishers.app.clubs.ClubOwnKey
 import com.fishers.app.clubs.StripeAction
 import com.fishers.app.clubs.StripeLink
 import com.fishers.app.clubs.stripeAppNote
@@ -184,6 +188,7 @@ internal fun ManageClubPage(clubId: String, clubName: String, startAdding: Boole
                 stripeBusy = state.stripeBusy,
                 onConnectStripe = admin::connectStripe,
                 onDisconnectStripe = admin::disconnectStripe,
+                onOwnKey = admin::openOwnKey,
                 onAdd = { adding = true },
                 onOpen = { nav.push(PlayerProfileRoute(it.userId, it.name)) },
                 onRole = { editing = it },
@@ -194,6 +199,17 @@ internal fun ManageClubPage(clubId: String, clubName: String, startAdding: Boole
             2 -> FeesTab(state, onChase = admin::chaseFees)
             else -> ClubPaymentsContent(moneyState, clubMoney)
         }
+    }
+
+    state.ownKey.open?.let { action ->
+        OwnKeyDialog(
+            removing = action == OwnKeyAction.Remove,
+            takes = state.stripe?.ownKey?.takes ?: "rk_test_",
+            form = state.ownKey,
+            onSendCode = admin::sendStepUpCode,
+            onSubmit = admin::submitOwnKey,
+            onDismiss = admin::closeOwnKey,
+        )
     }
 
     // Opened from a new club's welcome: only once it is known this person may add.
@@ -249,6 +265,7 @@ private fun RosterTab(
     stripeBusy: Boolean,
     onConnectStripe: () -> Unit,
     onDisconnectStripe: () -> Unit,
+    onOwnKey: (OwnKeyAction) -> Unit,
     onAdd: () -> Unit,
     onOpen: (ClubMemberDetail) -> Unit,
     onRole: (ClubMemberDetail) -> Unit,
@@ -287,7 +304,12 @@ private fun RosterTab(
         }
         // Only once the server has answered, and only for whoever it answers:
         // an older API says 404 and there is simply no row.
-        if (stripe?.shown == true) {
+        // The club's own Stripe key first (the default way), then Connect
+        // while the club isn't using a key.
+        stripe?.ownKey?.let { ownKey ->
+            item { OwnKeyCard(ownKey, stripe.canManage, onOwnKey) }
+        }
+        if (stripe?.shown == true && stripe.showsConnect) {
             item { CardPaymentsCard(stripe, stripeBusy, onConnectStripe, onDisconnectStripe) }
         }
         roster.error?.let { item { ErrorLine(it) } }
@@ -552,7 +574,11 @@ private fun CardPaymentsCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(t("stripe.title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(
+                t(if (stripe.ownKey?.available == true) "ownkey.or_connect" else "stripe.title"),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
             stripe.status?.let {
                 Text(
                     it,
@@ -597,6 +623,142 @@ private fun CardPaymentsCard(
             )
         }
     }
+}
+
+/** The club's own Stripe key: its state, and the secretary's buttons. Never the key itself. */
+@Composable
+private fun OwnKeyCard(ownKey: ClubOwnKey, canManage: Boolean, onAction: (OwnKeyAction) -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(t("ownkey.title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(
+                ownKey.status,
+                style = MaterialTheme.typography.bodyMedium,
+                color = when (ownKey.state) {
+                    "ok" -> Color(0xFF2E7D32)
+                    "invalid" -> AMBER
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+            if (canManage) ownKey.keyHint?.let { Hint(t("ownkey.key_hint", vars = mapOf("hint" to it))) }
+            ownKey.actions(canManage).forEach { action ->
+                when (action) {
+                    OwnKeyAction.Add, OwnKeyAction.Replace -> Button(
+                        onClick = { onAction(action) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text(t(if (action == OwnKeyAction.Add) "ownkey.add" else "ownkey.replace")) }
+                    OwnKeyAction.Remove -> OutlinedButton(
+                        onClick = { onAction(action) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text(t("ownkey.remove"), color = MaterialTheme.colorScheme.error) }
+                }
+            }
+            when {
+                !ownKey.available -> Hint(t("ownkey.unavailable"))
+                !canManage -> Hint(t("ownkey.secretary_only"))
+            }
+        }
+    }
+}
+
+/**
+ * Paste the key and confirm it's you. The key lives only in this dialog's
+ * field and is passed straight to the view model, which sends it and keeps
+ * nothing. While it is open the window is FLAG_SECURE: no screenshots, and
+ * the recent-apps thumbnail is blank.
+ */
+@Composable
+private fun OwnKeyDialog(
+    removing: Boolean,
+    takes: String,
+    form: OwnKeyForm,
+    onSendCode: () -> Unit,
+    onSubmit: (key: String, password: String, code: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    androidx.compose.runtime.DisposableEffect(activity) {
+        activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    var key by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    val ready = (removing || key.isNotBlank()) && (if (form.useCode) code.length == 6 else password.isNotEmpty())
+    AlertDialog(
+        onDismissRequest = { if (!form.busy) onDismiss() },
+        title = { Text(t(if (removing) "ownkey.remove" else "ownkey.title")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (removing) {
+                    Text(t("ownkey.remove_confirm"))
+                } else {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = key,
+                        onValueChange = { key = it },
+                        label = { Text(t("ownkey.key_label", vars = mapOf("prefix" to takes))) },
+                        placeholder = { Text("$takes…") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("own-key-input"),
+                    )
+                    Hint(t("ownkey.step_open"))
+                    Hint(t("ownkey.step_perms"))
+                    Hint(t("ownkey.step_none"))
+                }
+                if (form.useCode) {
+                    TextButton(onClick = onSendCode, enabled = !form.busy) {
+                        Text(t(if (form.codeSentTo == null) "ownkey.send_code" else "ownkey.send_again"))
+                    }
+                    form.codeSentTo?.let { Hint(t("ownkey.code_sent", vars = mapOf("to" to it))) }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = code,
+                        onValueChange = { v -> code = v.filter(Char::isDigit).take(6) },
+                        label = { Text(t("ownkey.code_label")) },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text(t("ownkey.password_label")) },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("own-key-password"),
+                    )
+                }
+                form.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (form.busy) CircularProgressIndicator(Modifier.size(24.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSubmit(key, password, code)
+                    // Gone from the field once sent, whatever the answer.
+                    key = ""
+                },
+                enabled = ready && !form.busy,
+                colors = if (removing) ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                else ButtonDefaults.textButtonColors(),
+            ) { Text(t(if (removing) "ownkey.remove" else "ownkey.save")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !form.busy) { Text(t("ownkey.cancel")) } },
+    )
 }
 
 /**

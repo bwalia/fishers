@@ -328,7 +328,14 @@ data class ClubStripe(
     @SerialName("platform_cards") val platformCards: Boolean = false,
     /** The secretary: the only one who gets the buttons, here and on the website. */
     @SerialName("can_manage") val canManage: Boolean = false,
+    /** `own_key` | `connect` | `none`: how the club takes cards. */
+    val mode: String = "none",
+    /** The club's own Stripe key, the default way. Absent from older servers. */
+    @SerialName("own_key") val ownKey: ClubOwnKey? = null,
 ) {
+    /** Connect is shown only while the club isn't using its own key. */
+    val showsConnect: Boolean get() = mode != "own_key"
+
     /**
      * The buttons to draw: none for anyone the server does not let manage the
      * club's Stripe, none while this server takes no cards at all (connecting
@@ -369,6 +376,59 @@ data class ClubStripe(
 }
 
 enum class StripeLink { Connected, NeedsDetails, NotConnected }
+
+/**
+ * The club's own restricted Stripe key, as the server describes it. Never the
+ * key: at most its last four, and only to the secretary.
+ * See docs/CLUB_OWN_STRIPE_KEY_PLAN.md §7.
+ */
+@Serializable
+data class ClubOwnKey(
+    /** Whether this server can keep clubs' keys at all (Vault configured). */
+    val available: Boolean = false,
+    /** `not_set`, `ok` or `invalid`. */
+    val state: String = "not_set",
+    @SerialName("account_name") val accountName: String? = null,
+    /** `rk_test_…1234`, for the secretary only. */
+    @SerialName("key_hint") val keyHint: String? = null,
+    /** `rk_test_` or `rk_live_`: which keys this server takes. */
+    val takes: String = "rk_test_",
+) {
+    val status: String
+        get() = when (state) {
+            "ok" -> accountName?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { t("ownkey.in_use_named", vars = mapOf("name" to it)) }
+                ?: t("ownkey.in_use")
+            "invalid" -> t("ownkey.invalid")
+            else -> t("ownkey.not_set")
+        }
+
+    /** Nothing for anyone but the secretary (the server checks again), nor where keys aren't kept. */
+    fun actions(canManage: Boolean): List<OwnKeyAction> = when {
+        !canManage || !available -> emptyList()
+        state == "ok" || state == "invalid" -> listOf(OwnKeyAction.Replace, OwnKeyAction.Remove)
+        else -> listOf(OwnKeyAction.Add)
+    }
+}
+
+enum class OwnKeyAction { Add, Replace, Remove }
+
+/** `POST /auth/step-up`: password or code. Exactly one is sent. */
+@Serializable
+data class StepUpBody(val password: String? = null, val code: String? = null)
+
+/** Proof of a fresh re-authentication, sent as `X-Step-Up`, never stored. */
+@Serializable
+data class StepUpToken(@SerialName("step_up_token") val stepUpToken: String)
+
+@Serializable
+data class StepUpCodeSent(@SerialName("sent_to") val sentTo: String)
+
+/** No `toString` with the key in it: a log of this object shows nothing secret. */
+@Serializable
+class ClubStripeKeyBody(@SerialName("restricted_key") val restrictedKey: String) {
+    override fun toString(): String = "ClubStripeKeyBody(rk_***)"
+}
 
 /** A button the secretary gets on the card payments row. */
 enum class StripeAction { Connect, FinishSetup, Disconnect }
