@@ -223,8 +223,14 @@ pub async fn settle_ticket_for_payment(
         r#"
         UPDATE event_tickets t
         SET status = 'paid',
-            paid_at = COALESCE(t.paid_at, NOW()),
-            payment_method = COALESCE(t.payment_method, 'stripe'),
+            -- A ticket not yet paid is paid now, by card, by nobody on the
+            -- committee. Anything left from an earlier payment is replaced,
+            -- not kept. A ticket already paid (a replayed webhook, or cash
+            -- recorded while the card page was open) keeps what it has.
+            paid_at = CASE WHEN t.status = 'paid' THEN COALESCE(t.paid_at, NOW()) ELSE NOW() END,
+            paid_by = CASE WHEN t.status = 'paid' THEN t.paid_by ELSE NULL END,
+            payment_method = CASE WHEN t.status = 'paid' THEN COALESCE(t.payment_method, 'stripe')
+                                  ELSE 'stripe' END,
             updated_at = NOW()
         FROM payments p
         WHERE p.id = $1
