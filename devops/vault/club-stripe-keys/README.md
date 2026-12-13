@@ -18,6 +18,7 @@ nothing can enumerate clubs.
 |---|---|
 | `policies/<brand>-<env>-club-stripe.hcl` | 8 policies. `KV_MOUNT` is a placeholder; `apply.sh` substitutes it. |
 | `apply.sh` | Writes the policies and the `<brand>-<env>-api` roles. Dry run by default. Does not enable auth methods. |
+| `wslvault-int-apikey.sh` | INT only, interim: WSLVault API keys in a **separate club-keys tenant**, settings merged into each ring's config in the config tenant. See below. |
 
 Each policy grants exactly:
 
@@ -302,3 +303,25 @@ Then confirm in the audit log that the test calls appear, and that ESO still syn
 4. Keep `eso-deny-club-keys` and the audit device.
 5. Club keys already stored stay in Vault. Delete them only when decommissioning, per club with
    `vault kv metadata delete` (break-glass token), and clear the clubs' `stripe_*` columns.
+
+---
+
+## INT on WSLVault today: a separate tenant for club keys
+
+Until Kubernetes auth is on, INT uses WSLVault API keys, and clubs' keys live in **their own
+tenant** (e.g. `club-stripe-int`), not in the tenant that holds `kv/<brand>/int/config`. The
+cluster's External Secrets token has admin on the config tenant; it cannot reach another tenant.
+
+1. In the WSLVault console: **Tenants → Bootstrap Tenant + Key**, slug `club-stripe-int`, an
+   admin key for setup only. Get an admin JWT for it, and one for the INT config tenant.
+2. `bash devops/vault/club-stripe-keys/wslvault-int-apikey.sh` asks for both (hidden). It refuses
+   if they are the same tenant, or if the config tenant does not hold `<brand>/int/config`.
+3. Per brand it makes the policy and API key in the club-keys tenant, proves the key can write and
+   read its own clubs and nothing else (other brand, prod, the ring's config), proves the config
+   tenant cannot see what it wrote, then merges `VAULT_ADDR`, `VAULT_KV_MOUNT=kv`,
+   `VAULT_KV_PREFIX=<brand>/int` and `VAULT_API_KEY` into the ring's config (check-and-set).
+4. `WARN … can't delete a secret yet` means the WSLVault build has no KV metadata delete: saving
+   and paying work; "Remove the key" does not until it does.
+5. After about a minute (External Secrets refresh), restart `fishers-api` in `<brand>-int`.
+   Delete the setup admin key from step 1.
+
