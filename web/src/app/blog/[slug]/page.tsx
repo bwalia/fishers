@@ -11,9 +11,12 @@ import {
 } from "react";
 import { brand } from "@/brand.generated";
 import { getLocale, getT } from "@/lib/i18n/server";
-import { formatDate, postBySlug } from "@/lib/blog";
+import { formatDate, postBySlug, postsForBrand } from "@/lib/blog";
+import { extractToc, type TocEntry } from "@/lib/blog-archive";
 import { siteUrl } from "@/lib/site";
 import { StoreBadges } from "@/components/AppStoreBadge";
+import { BlogSidebar } from "@/components/BlogSidebar";
+import { TableOfContents } from "@/components/TableOfContents";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -37,27 +40,38 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
-const anchor = (text: string) =>
-  text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+type Heading = ReactElement<{ id?: string; children?: ReactNode }>;
 
-/// Reads a post body once: puts an id on every h2, and says what it found.
+/// Reads a post body once: puts an id on every h2 and h3, and says what it
+/// found.
 ///
 /// The contents list and the anchors it points at come from the same walk, so
 /// they cannot disagree. The alternative — a `sections` field beside the body
 /// — is the same list written twice, and wrong the first time somebody edits a
-/// heading and not the copy of it.
-function sectioned(body: ReactNode): { toc: { id: string; text: string }[]; body: ReactNode } {
-  const toc: { id: string; text: string }[] = [];
+/// heading and not the copy of it. An id a post already gives a heading is
+/// kept; the rest are made from the heading's words, with `-2`, `-3` for a
+/// repeat (`extractToc`).
+function sectioned(body: ReactNode): { toc: TocEntry[]; body: ReactNode } {
+  const found: { text: string; level: 2 | 3; id?: string }[] = [];
+  const collect = (nodes: ReactNode) =>
+    Children.forEach(nodes, (node) => {
+      if (!isValidElement(node)) return;
+      // A post body is one fragment, so the headings are a level down.
+      if (node.type === Fragment) return collect((node.props as { children?: ReactNode }).children);
+      if (node.type !== "h2" && node.type !== "h3") return;
+      const h = node as Heading;
+      found.push({ text: textOf(h.props.children), level: node.type === "h2" ? 2 : 3, id: h.props.id });
+    });
+  collect(body);
+  const toc = extractToc(found);
+  // The same walk in the same order, so the nth heading gets the nth id.
+  let n = 0;
   const walk = (nodes: ReactNode): ReactNode =>
     Children.map(nodes, (node) => {
       if (!isValidElement(node)) return node;
-      // A post body is one fragment, so the headings are a level down.
       if (node.type === Fragment) return walk((node.props as { children?: ReactNode }).children);
-      if (node.type !== "h2") return node;
-      const text = textOf((node.props as { children?: ReactNode }).children);
-      const id = anchor(text);
-      toc.push({ id, text });
-      return cloneElement(node as ReactElement<{ id?: string }>, { id });
+      if (node.type !== "h2" && node.type !== "h3") return node;
+      return cloneElement(node as Heading, { id: toc[n++].id });
     });
   return { toc, body: walk(body) };
 }
@@ -125,30 +139,23 @@ export default async function BlogPostPage({ params }: Props) {
       </header>
 
       <div className="post-main">
-        <article className="post-body prose">{body}</article>
+        <article className="post-body prose">
+          {/* The phone's way into the contents: there the sidebar comes
+              after the post, so the list folds up above it instead. Hidden
+              on a wide window, where the sidebar's copy is alongside. */}
+          {toc.length > 1 && <TableOfContents entries={toc} label={t("blog.contents")} inline />}
+          {body}
+        </article>
         {/* After the article in the source, so a reader on a phone meets the
             post and not its furniture, and a screen reader reaches the same
             two in the same order. The grid puts it alongside on a wide
-            window; the contents list is for that window and hides below it,
-            where four headings are a scroll rather than a navigation. */}
-        <aside className="post-aside">
-          {toc.length > 1 && (
-            <nav className="post-toc" aria-labelledby="post-toc-h">
-              <h2 id="post-toc-h">{t("blog.contents")}</h2>
-              <ol>
-                {toc.map((section) => (
-                  <li key={section.id}>
-                    <a href={`#${section.id}`}>{section.text}</a>
-                  </li>
-                ))}
-              </ol>
-            </nav>
-          )}
-          <div className="post-get">
+            window. */}
+        <BlogSidebar post={post} posts={postsForBrand()} toc={toc} t={t} locale={locale}>
+          <div className="post-get blog-side-section">
             <p>{t(brand.googlePlayUrl ? "app.banner_both" : "app.banner", { brand: brand.name })}</p>
             <StoreBadges t={t} height={48} />
           </div>
-        </aside>
+        </BlogSidebar>
       </div>
     </main>
   );

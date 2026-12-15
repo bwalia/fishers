@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { apiV1 } from "@/lib/api";
 import { isIndexable, siteUrl } from "@/lib/site";
 import { postsForBrand } from "@/lib/blog";
+import { archiveHref, buildArchiveTree, filterPosts } from "@/lib/blog-archive";
 
 /// Rendered per request, never at build time.
 ///
@@ -60,6 +61,26 @@ async function clubPages(): Promise<MetadataRoute.Sitemap> {
   }
 }
 
+/// The blog archive: the whole list, each year and each month that has posts.
+/// Each one changes when its newest post does. Weeks are left out — a week is
+/// a slice of a month already listed, and a page of near-duplicates is what a
+/// crawler learns to distrust.
+function archivePages(base: string, posts: ReturnType<typeof postsForBrand>): MetadataRoute.Sitemap {
+  const at = (period: Parameters<typeof archiveHref>[0]) => ({
+    url: base + archiveHref(period),
+    lastModified: new Date(`${filterPosts(posts, period)[0].date}T12:00:00Z`),
+    changeFrequency: "monthly" as const,
+    priority: 0.4,
+  });
+  return [
+    at({}),
+    ...buildArchiveTree(posts).years.flatMap((y) => [
+      at({ year: y.year }),
+      ...y.months.map((m) => at({ year: y.year, month: m.month })),
+    ]),
+  ];
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // `robots.ts` already closes a non-production ring to crawlers; this is the
   // belt to that pair of braces. A sitemap is an invitation, and a test ring
@@ -100,6 +121,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
             changeFrequency: "yearly" as const,
             priority: 0.6,
           })),
+          ...archivePages(base, posts),
         ]
       : []),
     ...(await clubPages()),
