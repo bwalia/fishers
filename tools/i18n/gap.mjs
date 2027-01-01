@@ -26,7 +26,9 @@ const have = new Set(Object.values(en).map(plain));
 
 const files = execSync(`find "${join(repoRoot, "ios", "Fishers")}" -name '*.swift'`, { encoding: "utf8" })
   .split("\n").filter(Boolean)
-  .filter((f) => !f.includes("/Generated/") && !f.endsWith("Localization.swift"));
+  .filter((f) => !f.includes("/Generated/") && !f.endsWith("Localization.swift"))
+  // Compiled only into a debug build, for the UI tests: no member reads it.
+  .filter((f) => !(f.endsWith("ForTests.swift") && readFileSync(f, "utf8").startsWith("#if DEBUG")));
 
 const missing = new Map();
 for (const file of files) {

@@ -104,6 +104,11 @@ private struct MomentCard: View {
     @State private var played = false
 
     private var colors: [Color] {
+        if FishersTheme.isEngland {
+            return moment.kind == .wicket
+                ? [Brand.Look.alert, Brand.Look.alert]
+                : [FishersTheme.primary700, FishersTheme.primary900]
+        }
         switch moment.kind {
         case .four: return [Color(hex: 0x2F80ED), Color(hex: 0x1A56B8)]
         case .six: return [Color(hex: 0xFFB347), Color(hex: 0xF2711C), Color(hex: 0xC2410C)]

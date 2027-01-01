@@ -20,7 +20,13 @@
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.Fishers"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|fontScale|density"
             android:windowSoftInputMode="adjustResize">
+            <!-- configChanges: Compose redraws for these by itself. Left to
+                 Android, a phone that goes dark at dusk, is turned, or has its
+                 text made bigger, starts
+                 the screen again at Home, and the scorer is thrown out of the
+                 match in the middle of an over. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

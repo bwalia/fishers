@@ -6333,6 +6333,21 @@ export const en = {
   // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
   "sc.undo_needs_signal": "This device does not hold the whole match yet, so it cannot undo without signal. Try again when you are back online.",
 
+  // MARK: Gully Cricket England: the scoring screen on a phone
+  "eng.leave": "Leave scoring",
+  "eng.no_signal": "No signal. Keep scoring.",
+  "eng.no_signal_balls.one": "No signal. Keep scoring. {n} ball saved on this device.",
+  "eng.no_signal_balls.other": "No signal. Keep scoring. {n} balls saved on this device.",
+  "eng.runs_from.one": "{runs} from {n} ball",
+  "eng.runs_from.other": "{runs} from {n} balls",
+  "eng.overs_of": "{n} of {total} overs",
+  "eng.target": "Target {n}",
+  "eng.striker_aria": "{name}, on strike, {runs} from {balls}",
+  "eng.batter_aria": "{name}, {runs} from {balls}",
+
+  // MARK: Gully Cricket England: home on a phone
+  "eng.open_match": "Open the match",
+
 } as const;
 
 /// Every key the product can say. Derived, never written by hand.

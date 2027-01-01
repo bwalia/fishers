@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -52,7 +53,9 @@ import com.fishers.app.views.chat.ChatListScreen
 import com.fishers.app.views.chat.ChatThreadScreen
 import com.fishers.app.views.clubs.ClubsTabRoot
 import com.fishers.app.views.fixtures.FixturesTabRoot
+import com.fishers.app.theme.look
 import com.fishers.app.views.home.HomeActions
+import com.fishers.app.views.match.ScoreMatchRoute
 import com.fishers.app.views.home.HomeScreen
 import com.fishers.app.views.nav.LocalAppDeps
 import com.fishers.app.views.nav.LocalNavigator
@@ -151,19 +154,23 @@ fun MainTabScreen(
             // the greeting and under the tabs.
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
-                    Tab.entries.forEach { entry ->
-                        NavigationBarItem(
-                            selected = tab == entry,
-                            onClick = {
-                                navigator.popToRoot()
-                                tab = entry
-                            },
-                            icon = { Icon(entry.icon, contentDescription = null) },
-                            // Label as well as icon: an icon-only bar is a guessing
-                            // game, and the Laws of this app are hard enough.
-                            label = { Text(t(entry.titleKey)) },
-                        )
+                // Not while scoring in the look with the big keys: the tabs would
+                // sit under Undo, and one of them leaves without being asked.
+                if (!(MaterialTheme.look.isEngland && navigator.top is ScoreMatchRoute)) {
+                    NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
+                        Tab.entries.forEach { entry ->
+                            NavigationBarItem(
+                                selected = tab == entry,
+                                onClick = {
+                                    navigator.popToRoot()
+                                    tab = entry
+                                },
+                                icon = { Icon(entry.icon, contentDescription = null) },
+                                // Label as well as icon: an icon-only bar is a guessing
+                                // game, and the Laws of this app are hard enough.
+                                label = { Text(t(entry.titleKey)) },
+                            )
+                        }
                     }
                 }
             },

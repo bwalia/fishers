@@ -8,6 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -50,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -90,6 +93,7 @@ import com.fishers.app.i18n.t
 import com.fishers.app.match.start.MatchRegistrar
 import com.fishers.app.net.MatchStartApi
 import com.fishers.app.net.ScoringApi
+import com.fishers.app.theme.look
 import com.fishers.app.views.match.MatchSetupRoute
 import com.fishers.app.views.match.ScorecardRoute
 import com.fishers.app.views.nav.LocalAppDeps
@@ -138,21 +142,28 @@ internal fun ScoreMatchContent(eventId: String) {
     KeepScreenOn()
     ShareWhenReady(state.share, onShown = model::shareShown)
 
-    var wheel by remember { mutableStateOf(WheelSetting.read(context)) }
-    ScorerScreen(
-        state = state,
-        model = model,
-        wheel = wheel,
-        onWheel = {
-            wheel = it
-            WheelSetting.write(context, it)
-        },
-        onBack = navigator::pop,
-        // The card is the server's, under its id for the fixture once a match
-        // started on this phone has one.
-        onFollow = { navigator.replace(ScorecardRoute(store.resolve(eventId))) },
-        onSetUp = { navigator.push(MatchSetupRoute(eventId)) },
-    )
+    // Asking where the ball went makes every run two taps, so the look built
+    // for one-tap scoring starts with it off. Whoever has chosen keeps it.
+    val england = MaterialTheme.look.isEngland
+    var wheel by remember { mutableStateOf(WheelSetting.read(context, if (england) WheelMode.Off else WheelMode.EveryShot)) }
+    val screen: @Composable () -> Unit = {
+        ScorerScreen(
+            state = state,
+            model = model,
+            wheel = wheel,
+            onWheel = {
+                wheel = it
+                WheelSetting.write(context, it)
+            },
+            onBack = navigator::pop,
+            // The card is the server's, under its id for the fixture once a match
+            // started on this phone has one.
+            onFollow = { navigator.replace(ScorecardRoute(store.resolve(eventId))) },
+            onSetUp = { navigator.push(MatchSetupRoute(eventId)) },
+        )
+    }
+    // The brand's heading face is for titles, not for reading a score in the sun.
+    if (england) MaterialTheme(typography = Typography(), content = screen) else screen()
 }
 
 /** A scorer's screen must not go dark between balls. Only while it is open. */
@@ -192,7 +203,11 @@ private fun ScorerScreen(
     onSetUp: () -> Unit,
 ) {
     var sheet by remember { mutableStateOf<ScorerSheet?>(null) }
+    var extraKind by remember { mutableStateOf("wide") }
     var fullCard by remember { mutableStateOf(false) }
+    val england = MaterialTheme.look.isEngland
+    var askLeave by remember { mutableStateOf(false) }
+    val leave = { if (england && state.canScore && state.isLive) askLeave = true else onBack() }
     /** Runs waiting on "where did it go?" before they are written. */
     var placing by remember { mutableStateOf<Int?>(null) }
     val view = state.view
@@ -230,6 +245,9 @@ private fun ScorerScreen(
         return
     }
 
+    BackHandler(enabled = england && state.canScore && state.isLive) { askLeave = true }
+    if (askLeave) AskBeforeLeaving(onStay = { askLeave = false }, onLeave = { askLeave = false; onBack() })
+
     Scaffold(
         contentWindowInsets = HostInsets,
         topBar = {
@@ -238,13 +256,13 @@ private fun ScorerScreen(
                 state = state,
                 wheel = wheel,
                 onWheel = onWheel,
-                onBack = onBack,
+                onBack = leave,
                 onShare = model::share,
                 onCard = { fullCard = true },
                 onSheet = { sheet = it },
             )
         },
-        bottomBar = { SyncBar(state) },
+        bottomBar = { if (!england) SyncBar(state) },
     ) { inner ->
         Box(Modifier.padding(inner).fillMaxSize()) {
             when {
@@ -258,12 +276,9 @@ private fun ScorerScreen(
                     Spacer(Modifier.size(12.dp))
                     OutlinedButton(onClick = model::load) { Text(t("sc.refresh")) }
                 }
-                else -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                    Column(
-                        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        ScoreHeader(view)
+                else -> ScoreOverControls(
+                    score = {
+                        if (england) EnglandScore(state, view) { Badges(view, it) } else ScoreHeader(view)
                         Messages(state, model, onFollow)
                         Phase(
                             state, view,
@@ -271,18 +286,39 @@ private fun ScorerScreen(
                             onUndo = if (state.canUndo && !view.abandoned) ({ model.undo() }) else null,
                         )
                         RecentBalls(view)
-                    }
-                    if (state.canScore && view.current != null && !view.isFinished && !view.isInningsBreak) {
-                        Controls(state, model, onScore = score, onSheet = { sheet = it })
-                    }
-                }
+                    },
+                    controls = if (!state.canScore || view.current == null || view.isFinished || view.isInningsBreak) {
+                        null
+                    } else {
+                        { low ->
+                            if (england) {
+                                Box(Modifier.padding(vertical = 8.dp)) {
+                                    EnglandKeys(
+                                        enabled = state.isLive && !state.needsNewBowler,
+                                        canUndo = state.canUndo,
+                                        low = low,
+                                        onScore = score,
+                                        onExtra = { extraKind = it; sheet = ScorerSheet.Extras },
+                                        onWicket = { sheet = ScorerSheet.Wicket },
+                                        onUndo = { model.undo() },
+                                        onBowler = { sheet = ScorerSheet.Bowler },
+                                        onEndInnings = { sheet = ScorerSheet.EndInnings },
+                                        nextBowler = if (state.needsNewBowler) ({ NextBowler(state) { sheet = it } }) else null,
+                                    )
+                                }
+                            } else {
+                                Controls(state, model, onScore = score, onSheet = { sheet = it })
+                            }
+                        }
+                    },
+                )
             }
             MomentBanner(state.moment, state.momentCount, Modifier.align(Alignment.TopCenter))
         }
     }
 
     if (view != null) {
-        ScorerSheets(sheet, state, view, model, onClose = { sheet = null })
+        ScorerSheets(sheet, state, view, model, onClose = { sheet = null }, extra = extraKind)
     }
 
     val runs = placing
@@ -302,6 +338,35 @@ private fun ScorerScreen(
             },
             onCancel = { placing = null },
         )
+    }
+}
+
+/**
+ * The score above the keys; or, in the look with the big keys and on a phone
+ * turned on its side, beside them, where above leaves no room for the score.
+ */
+@Composable
+private fun ScoreOverControls(score: @Composable () -> Unit, controls: (@Composable (low: Boolean) -> Unit)?) {
+    val england = MaterialTheme.look.isEngland
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        val low = england && controls != null && maxHeight < 440.dp && maxWidth > maxHeight
+        val scoreColumn: @Composable (Modifier) -> Unit = { size ->
+            Column(
+                size.verticalScroll(rememberScrollState()).padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) { score() }
+        }
+        if (low) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                scoreColumn(Modifier.weight(1f).fillMaxHeight())
+                Box(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) { controls?.invoke(true) }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                scoreColumn(Modifier.weight(1f))
+                controls?.invoke(false)
+            }
+        }
     }
 }
 
@@ -457,16 +522,22 @@ private fun ScoreHeader(view: MatchView) {
 
         OverStrip(inn)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (inn.freeHit && !inn.complete) Banner(t("sc.free_hit_banner"), BallColours.extra)
-            if (inn.superOver) {
-                Banner(t("sc.super_over_n", vars = mapOf("n" to view.superOvers)), BallColours.wicket)
-            } else if (inn.inPowerplay && !inn.complete) {
-                Banner(
-                    t("sc.powerplay_n_overs_banner", count = inn.powerplayOversLeft, vars = mapOf("n" to inn.powerplayOversLeft)),
-                    MaterialTheme.colorScheme.primary,
-                )
-            }
+        Badges(view, inn)
+    }
+}
+
+/** What the scorer must not miss: a free hit, a super over, the powerplay. */
+@Composable
+private fun Badges(view: MatchView, inn: InningsView) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (inn.freeHit && !inn.complete) Banner(t("sc.free_hit_banner"), BallColours.extra)
+        if (inn.superOver) {
+            Banner(t("sc.super_over_n", vars = mapOf("n" to view.superOvers)), BallColours.wicket)
+        } else if (inn.inPowerplay && !inn.complete) {
+            Banner(
+                t("sc.powerplay_n_overs_banner", count = inn.powerplayOversLeft, vars = mapOf("n" to inn.powerplayOversLeft)),
+                MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }
@@ -700,26 +771,8 @@ private fun Controls(
     onSheet: (ScorerSheet) -> Unit,
 ) {
     val enabled = state.isLive && !state.needsNewBowler
-    val inn = state.view?.current
     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (state.needsNewBowler && inn != null) {
-            val last = inn.lastOverBowler?.let { state.view.name(it) } ?: t("sc.that_bowler")
-            Surface(
-                onClick = { onSheet(ScorerSheet.Bowler) },
-                color = BallColours.extra.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(
-                        t("sc.over_n_done_who_next", vars = mapOf("n" to inn.legalBalls / 6)),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(t("sc.bowled_it_nobody_two_in_row", vars = mapOf("name" to last)), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
+        NextBowler(state, onSheet)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0, 1, 2, 3).forEach { RunButton(it, enabled, Modifier.weight(1f), onScore) }
         }
@@ -741,7 +794,7 @@ private fun Controls(
                 onClick = { onSheet(ScorerSheet.Wicket) },
                 enabled = enabled,
                 contentPadding = tight,
-                colors = ButtonDefaults.buttonColors(containerColor = BallColours.wicket, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = BallColours.wicket, contentColor = BallColours.onWicket),
                 modifier = Modifier.weight(1f).heightIn(min = 56.dp),
             ) { Text(t("sc.wicket"), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             OutlinedButton(
@@ -754,6 +807,29 @@ private fun Controls(
                 Spacer(Modifier.width(4.dp))
                 Text(t("sc.undo"), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+/** Says why the keys are dead at the end of an over, and offers the way out. */
+@Composable
+private fun NextBowler(state: ScorerState, onSheet: (ScorerSheet) -> Unit) {
+    val inn = state.view?.current
+    if (!state.needsNewBowler || inn == null) return
+    val last = inn.lastOverBowler?.let { state.view.name(it) } ?: t("sc.that_bowler")
+    Surface(
+        onClick = { onSheet(ScorerSheet.Bowler) },
+        color = BallColours.extra.copy(alpha = 0.16f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(
+                t("sc.over_n_done_who_next", vars = mapOf("n" to inn.legalBalls / 6)),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(t("sc.bowled_it_nobody_two_in_row", vars = mapOf("name" to last)), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

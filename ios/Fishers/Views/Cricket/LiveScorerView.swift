@@ -29,9 +29,14 @@ struct LiveScorerView: View {
     @ObservedObject var store: CricketMatchStore
     var onDone: () -> Void
 
-    @AppStorage("cricket_wheel_mode") private var wheelModeRaw = WagonWheelMode.everyScoringShot.rawValue
+    /// Asking where the ball went makes every run two taps, so the look built
+    /// for one-tap scoring starts with it off. Whoever has chosen keeps it.
+    @AppStorage("cricket_wheel_mode") private var wheelModeRaw =
+        (FishersTheme.isEngland ? WagonWheelMode.off : .everyScoringShot).rawValue
 
-    @State private var showExtras = false
+    /// The extra being written down, which is also what opens its sheet.
+    @State private var extra: ExtraKind?
+    @State private var askLeave = false
     @State private var showWicket = false
     @State private var showBowler = false
     @State private var showScorecard = false
@@ -98,7 +103,9 @@ struct LiveScorerView: View {
 
     var body: some View {
         Group {
-            if sizeClass == .regular {
+            if FishersTheme.isEngland {
+                englandBody
+            } else if sizeClass == .regular {
                 HStack(alignment: .top, spacing: 16) {
                     ScrollView { VStack(spacing: 14) { scoreHeader; commentaryPanel } }
                         .frame(maxWidth: .infinity)
@@ -129,10 +136,10 @@ struct LiveScorerView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal)
                 }
-                syncBar
+                if !FishersTheme.isEngland { syncBar }
             }
         }
-        .sheet(isPresented: $showExtras) { ExtrasSheet(store: store, wheelMode: wheelMode) }
+        .sheet(item: $extra) { ExtrasSheet(store: store, wheelMode: wheelMode, start: $0) }
         .sheet(isPresented: $showWicket) { WicketSheet(store: store) }
         .sheet(isPresented: $showBowler) { BowlerSheet(store: store) }
         .sheet(isPresented: $showSecondInnings) { SecondInningsSheet(store: store) }
@@ -197,6 +204,7 @@ struct LiveScorerView: View {
         } message: {
             Text(t("sc.declarations_and_rain"))
         }
+        .modifier(AskBeforeLeaving(on: FishersTheme.isEngland && isLive, asking: $askLeave, leave: onDone))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -309,128 +317,141 @@ struct LiveScorerView: View {
                         .font(FishersTheme.subhead)
                         .foregroundStyle(.secondary)
                 }
-                if inn.superOver {
-                    Label(t("sc.super_over_n", vars: ["n": store.state.superOvers]), systemImage: "bolt.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(FishersTheme.seam)
-                        .padding(.vertical, 4)
-                        .padding(.horizontal, 10)
-                        .background(FishersTheme.seam.opacity(0.15), in: Capsule())
-                } else if inn.inPowerplay {
-                    Label(
-                        t("sc.powerplay_n_overs_banner", count: Int(inn.powerplayOversLeft), vars: ["n": inn.powerplayOversLeft]),
-                        systemImage: "circle.dashed"
-                    )
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(FishersTheme.pitch)
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 10)
-                    .background(FishersTheme.pitch.opacity(0.15), in: Capsule())
-                    .accessibilityLabel(t("sc.powerplay_n_overs_left", vars: ["n": inn.powerplayOversLeft]))
-                }
-                if inn.freeHit {
-                    Label(t("sc.free_hit_banner"), systemImage: "shield.lefthalf.filled")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(FishersTheme.maybe)
-                        .padding(.vertical, 4)
-                        .padding(.horizontal, 10)
-                        .background(FishersTheme.maybe.opacity(0.15), in: Capsule())
-                        .accessibilityLabel(tr("Free hit"))
-                }
-                let breaches = inn.fieldingBreaches(store.state.conditions)
-                if !breaches.isEmpty {
-                    ForEach(breaches, id: \.self) { breach in
-                        Label(breach, systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(FishersTheme.unavailable)
-                            .padding(.vertical, 4)
-                            .padding(.horizontal, 10)
-                            .background(FishersTheme.unavailable.opacity(0.14), in: Capsule())
-                    }
-                }
+                badges(inn)
                 overStrip(inn)
                 statsRow(inn)
                 overRateRow(inn)
                 dlsRow
             }
 
-            // The reply to a super over also arrives at an innings break, and
-            // it is not "the second innings": it is one over, two wickets, and
-            // the other side's turn. Sending it down the normal path is what
-            // gave one side three innings and the other one.
-            if store.state.status == .inningsBreak && store.state.nextIsSuperOver {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(
-                        "\(store.state.name(for: store.state.superOverNextBatting ?? .away)) reply — one over, two wickets.",
-                        systemImage: "bolt.fill"
-                    )
-                    .font(FishersTheme.headline)
-                    .foregroundStyle(FishersTheme.seam)
-                    Button(t("la.start_the_reply")) { showSuperOver = true }
-                        .buttonStyle(.borderedProminent)
-                        .tint(FishersTheme.accent)
-                }
-            } else if store.state.status == .inningsBreak {
-                // The first decision of the break: naming the openers of a
-                // side you do not know is the wrong job, and this is the
-                // moment to pass it on.
-                if let next = handOverTo {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(t("sc.the_side_batting_normally_keeps_their"))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Button {
-                            showHandover = true
-                        } label: {
-                            Label(t("sc.hand_the_book_to", vars: ["name": store.state.name(for: next)]), systemImage: "book")
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-                Button(t("sc.start_second_innings")) { showSecondInnings = true }
-                    .buttonStyle(.borderedProminent)
+            phase
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What the scorer must not miss: a super over, the powerplay, a free hit, a
+    /// field that is not allowed.
+    @ViewBuilder
+    private func badges(_ inn: InningsState) -> some View {
+        if inn.superOver {
+            Label(t("sc.super_over_n", vars: ["n": store.state.superOvers]), systemImage: "bolt.fill")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(FishersTheme.seam)
+                .padding(.vertical, 4)
+                .padding(.horizontal, 10)
+                .background(FishersTheme.seam.opacity(0.15), in: Capsule())
+        } else if inn.inPowerplay {
+            Label(
+                t("sc.powerplay_n_overs_banner", count: Int(inn.powerplayOversLeft), vars: ["n": inn.powerplayOversLeft]),
+                systemImage: "circle.dashed"
+            )
+            .font(.caption.weight(.bold))
+            .foregroundStyle(FishersTheme.pitch)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 10)
+            .background(FishersTheme.pitch.opacity(0.15), in: Capsule())
+            .accessibilityLabel(t("sc.powerplay_n_overs_left", vars: ["n": inn.powerplayOversLeft]))
+        }
+        if inn.freeHit {
+            Label(t("sc.free_hit_banner"), systemImage: "shield.lefthalf.filled")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(FishersTheme.maybe)
+                .padding(.vertical, 4)
+                .padding(.horizontal, 10)
+                .background(FishersTheme.maybe.opacity(0.15), in: Capsule())
+                .accessibilityLabel(tr("Free hit"))
+        }
+        let breaches = inn.fieldingBreaches(store.state.conditions)
+        if !breaches.isEmpty {
+            ForEach(breaches, id: \.self) { breach in
+                Label(breach, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(FishersTheme.unavailable)
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 10)
+                    .background(FishersTheme.unavailable.opacity(0.14), in: Capsule())
+            }
+        }
+    }
+
+    /// Between innings, level scores, and the result: what happens next.
+    @ViewBuilder
+    private var phase: some View {
+        // The reply to a super over also arrives at an innings break, and
+        // it is not "the second innings": it is one over, two wickets, and
+        // the other side's turn. Sending it down the normal path is what
+        // gave one side three innings and the other one.
+        if store.state.status == .inningsBreak && store.state.nextIsSuperOver {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(
+                    "\(store.state.name(for: store.state.superOverNextBatting ?? .away)) reply — one over, two wickets.",
+                    systemImage: "bolt.fill"
+                )
+                .font(FishersTheme.headline)
+                .foregroundStyle(FishersTheme.seam)
+                Button(t("la.start_the_reply")) { showSuperOver = true }
+                    .filledButton()
                     .tint(FishersTheme.accent)
             }
-            if store.state.needsASuperOver {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(
-                        store.state.superOvers == 0
-                            ? tr("Scores level. It goes to a super over.")
-                            : "Still level after \(store.state.superOvers) super over\(store.state.superOvers == 1 ? "" : "s").",
-                        systemImage: "bolt.fill"
-                    )
-                    .font(FishersTheme.headline)
-                    .foregroundStyle(FishersTheme.seam)
-                    Button(t("la.start_the_super_over")) { showSuperOver = true }
-                        .buttonStyle(.borderedProminent)
-                        .tint(FishersTheme.seam)
+        } else if store.state.status == .inningsBreak {
+            // The first decision of the break: naming the openers of a
+            // side you do not know is the wrong job, and this is the
+            // moment to pass it on.
+            if let next = handOverTo {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(t("sc.the_side_batting_normally_keeps_their"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        showHandover = true
+                    } label: {
+                        Label(t("sc.hand_the_book_to", vars: ["name": store.state.name(for: next)]), systemImage: "book")
+                    }
+                    .buttonStyle(.bordered)
                 }
             }
-            if store.state.status.isFinished {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(store.state.margin ?? tr("Match complete"))
-                        .font(FishersTheme.headline)
-                        .foregroundStyle(FishersTheme.pitch)
-                    if let award = store.state.playerOfTheMatch {
-                        Label(t("sc.player_of_the_match_is", vars: ["name": store.name(for: award)]), systemImage: "star.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(FishersTheme.maybe)
+            Button(t("sc.start_second_innings")) { showSecondInnings = true }
+                .filledButton()
+                .tint(FishersTheme.accent)
+        }
+        if store.state.needsASuperOver {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(
+                    store.state.superOvers == 0
+                        ? tr("Scores level. It goes to a super over.")
+                        : "Still level after \(store.state.superOvers) super over\(store.state.superOvers == 1 ? "" : "s").",
+                    systemImage: "bolt.fill"
+                )
+                .font(FishersTheme.headline)
+                .foregroundStyle(FishersTheme.seam)
+                Button(t("la.start_the_super_over")) { showSuperOver = true }
+                    .filledButton()
+                    .tint(FishersTheme.seam)
+            }
+        }
+        if store.state.status.isFinished {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(store.state.margin ?? tr("Match complete"))
+                    .font(FishersTheme.headline)
+                    .foregroundStyle(FishersTheme.pitch)
+                if let award = store.state.playerOfTheMatch {
+                    Label(t("sc.player_of_the_match_is", vars: ["name": store.name(for: award)]), systemImage: "star.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(FishersTheme.maybe)
+                }
+                HStack {
+                    Button(store.state.playerOfTheMatch == nil ? tr("Award") : tr("Change award")) {
+                        showAward = true
                     }
-                    HStack {
-                        Button(store.state.playerOfTheMatch == nil ? tr("Award") : tr("Change award")) {
-                            showAward = true
-                        }
+                    .buttonStyle(.bordered)
+                    Button(t("ld.scorecard")) { showScorecard = true }
                         .buttonStyle(.bordered)
-                        Button(t("ld.scorecard")) { showScorecard = true }
-                            .buttonStyle(.bordered)
-                        Button(t("ev.done"), action: onDone)
-                            .buttonStyle(.borderedProminent)
-                            .tint(FishersTheme.accent)
-                    }
+                    Button(t("ev.done"), action: onDone)
+                        .filledButton()
+                        .tint(FishersTheme.accent)
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func batterLine(id: UUID?, onStrike: Bool) -> some View {
@@ -613,7 +634,7 @@ struct LiveScorerView: View {
                 }
             }
             runButton(6, big: true)
-            Button { showExtras = true } label: {
+            Button { extra = .wide } label: {
                 Text(t("la.extras"))
                     .font(FishersTheme.headline)
                     .frame(maxWidth: .infinity, minHeight: 56)
@@ -626,7 +647,7 @@ struct LiveScorerView: View {
                         .font(FishersTheme.headline)
                         .frame(maxWidth: .infinity, minHeight: 56)
                 }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .tint(FishersTheme.seam)
                 .accessibilityLabel(tr("Wicket"))
 
@@ -688,7 +709,7 @@ struct LiveScorerView: View {
                 .font(.system(size: big ? 40 : 28, weight: .bold, design: .rounded))
                 .frame(maxWidth: .infinity, minHeight: big ? 84 : 64)
         }
-        .buttonStyle(.borderedProminent)
+        .filledButton()
         .tint(runButtonTint(runs))
         .accessibilityLabel(t("la.over_runs", count: runs, vars: ["n": runs]))
     }
@@ -774,6 +795,174 @@ struct LiveScorerView: View {
         if needsNewBowler { showBowler = true }
     }
 
+    // MARK: The painted scoreboard and the big keys
+
+    private var canUndo: Bool { !store.state.innings.isEmpty && !store.state.abandoned }
+
+    /// The score is read, the keys are pressed: the top scrolls if it must, and
+    /// the keys never do.
+    @ViewBuilder
+    private var englandBody: some View {
+        let layout = sizeClass == .regular
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            : AnyLayout(VStackLayout(spacing: 10))
+        layout {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) { englandScore }
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            VStack(spacing: 8) {
+                if isLive { englandKeys }
+                if canUndo { undoRow }
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        }
+        // The score again after each ball, for a scorer who cannot see it.
+        .onChange(of: store.state.lastSeq) {
+            guard let inn = innings else { return }
+            AccessibilityNotification.Announcement("\(inn.scoreDisplay), \(inn.oversDisplay)").post()
+        }
+    }
+
+    @ViewBuilder
+    private var englandScore: some View {
+        if let inn = innings {
+            PaintedBoard(
+                team: store.state.name(for: inn.batting),
+                score: inn.scoreDisplay,
+                overs: inn.oversAvailable > 0
+                    ? t("eng.overs_of", vars: ["n": inn.oversDisplay, "total": inn.oversAvailable])
+                    : t("eng.overs_n", vars: ["n": inn.oversDisplay]),
+                target: inn.index >= 1 ? store.state.target.map { t("eng.target", vars: ["n": $0]) } : nil,
+                need: needed,
+                detail: rates(inn)
+            )
+        } else {
+            Text(store.state.scoreLine()).font(.title2.bold())
+        }
+        SignalStrip(status: store.syncStatus, ballsWaiting: store.ballsWaiting)
+        if let problem = store.lastError {
+            Label(problem, systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline)
+                .foregroundStyle(FishersTheme.unavailable)
+        }
+        if let inn = innings {
+            if isLive {
+                HStack(spacing: 6) {
+                    crease(inn.strikerId, onStrike: true, in: inn)
+                    crease(inn.nonStrikerId, onStrike: false, in: inn)
+                    if let id = inn.bowlerId {
+                        let figures = inn.bowlers.first { $0.playerId == id }?.figures ?? "0.0-0-0-0"
+                        CreaseCard(
+                            name: store.name(for: id), figures: figures,
+                            spoken: [tr("Bowler"), store.name(for: id), figures].joined(separator: ", ")
+                        )
+                    }
+                }
+                let between = inn.currentOverBalls.isEmpty && inn.legalBalls > 0
+                OverBoxes(
+                    title: between ? t("sc.last_over") : t("rest.this_over"),
+                    balls: between ? inn.deliveries.filter { $0.over == inn.legalBalls / 6 - 1 }.suffix(10) : inn.currentOverBalls,
+                    toCome: between ? 0 : 6 - Int(inn.ballsInCurrentOver)
+                )
+            }
+            badges(inn)
+            overRateRow(inn)
+            dlsRow
+        }
+        phase
+        commentaryPanel
+    }
+
+    private var needed: String? {
+        guard isLive, let runs = store.state.runsNeeded, let balls = store.state.ballsRemaining, balls > 0 else { return nil }
+        return t("eng.runs_from", count: Int(balls), vars: ["runs": runs, "n": balls])
+    }
+
+    private func rates(_ inn: InningsState) -> String {
+        var parts = [String(format: tr("CRR %.2f"), inn.runRate)]
+        if inn.index >= 1, let rate = store.state.requiredRunRate {
+            parts.append(String(format: tr("RRR %.2f"), rate))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func crease(_ id: UUID?, onStrike: Bool, in inn: InningsState) -> some View {
+        let name = id.map { store.name(for: $0) } ?? "—"
+        let batter = inn.batters.first { $0.playerId == id }
+        let runs = batter?.runs ?? 0, balls = batter?.balls ?? 0
+        return CreaseCard(
+            name: name, figures: "\(runs) (\(balls))", onStrike: onStrike,
+            spoken: t(onStrike ? "eng.striker_aria" : "eng.batter_aria", vars: ["name": name, "runs": runs, "balls": balls])
+        )
+    }
+
+    private var englandKeys: some View {
+        VStack(spacing: 8) {
+            ForEach([[0, 1, 2], [3, 4, 6]], id: \.self) { row in
+                HStack(spacing: 8) { ForEach(row, id: \.self) { runKey($0) } }
+            }
+            .disabled(needsNewBowler)
+            Button { showWicket = true } label: {
+                HStack(spacing: 10) {
+                    Text(verbatim: "W").font(FishersTheme.plate(28, relativeTo: .title)).accessibilityHidden(true)
+                    Text(t("sc.wicket")).font(.headline)
+                }
+            }
+            .buttonStyle(ScoringKeyStyle(kind: .wicket, height: 54))
+            .disabled(needsNewBowler)
+            // At the end of an over the question takes the place of the
+            // extras, so no key moves under the thumb.
+            if needsNewBowler {
+                bowlerGate
+            } else {
+                HStack(spacing: 6) {
+                    ForEach([ExtraKind.wide, .noBall, .bye, .legBye]) { kind in
+                        Button(kind.label) { extra = kind }
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(ScoringKeyStyle(height: 48))
+                    }
+                }
+            }
+        }
+    }
+
+    private func runKey(_ runs: Int) -> some View {
+        Button { score(runs) } label: {
+            Text("\(runs)").font(FishersTheme.plate(36))
+        }
+        .buttonStyle(ScoringKeyStyle(kind: runs >= 4 ? .boundary : .plain))
+        .accessibilityLabel(t("la.over_runs", count: runs, vars: ["n": runs]))
+    }
+
+    /// Always there and always alive: the ball that ends an over or an innings
+    /// is as easy to mis-tap as any other.
+    private var undoRow: some View {
+        HStack(spacing: 8) {
+            Button {
+                if store.append(.undoLast) {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+            } label: {
+                Label(t("eng.undo_last"), systemImage: "arrow.uturn.backward").font(.headline)
+            }
+            .buttonStyle(ScoringKeyStyle(height: 50))
+            if isLive {
+                Menu {
+                    Button(t("eng.five")) { score(5) }.disabled(needsNewBowler)
+                    Button(t("sc.change_bowler")) { showBowler = true }
+                    Button(t("sc.end_innings"), role: .destructive) { confirmEndInnings = true }
+                } label: {
+                    Text(t("sc.more")).font(.headline)
+                }
+                .menuOrder(.fixed)
+                .buttonStyle(ScoringKeyStyle(height: 50))
+                .frame(maxWidth: 104)
+            }
+        }
+    }
+
     // MARK: Sync chip
 
     private var syncBar: some View {
@@ -822,6 +1011,37 @@ struct LiveScorerView: View {
     }
 }
 
+// MARK: - Leaving
+
+/// Asks before the scorer goes. Nothing would be lost, but a stray thumb on the
+/// boundary should not cost the next ball.
+private struct AskBeforeLeaving: ViewModifier {
+    let on: Bool
+    @Binding var asking: Bool
+    let leave: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            // This also turns off the swipe from the edge, which cannot ask.
+            .navigationBarBackButtonHidden(on)
+            // And a tab would leave without being asked at all.
+            .toolbar(on ? .hidden : .automatic, for: .tabBar)
+            .toolbar {
+                if on {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { asking = true } label: {
+                            Label(t("sc.back"), systemImage: "chevron.backward").labelStyle(.iconOnly)
+                        }
+                    }
+                }
+            }
+            .alert(t("eng.leave_scoring"), isPresented: $asking) {
+                Button(t("sc.keep_scoring"), role: .cancel) {}
+                Button(t("eng.leave"), action: leave)
+            }
+    }
+}
+
 // MARK: - Extras
 
 /// A wide they ran a single off is two runs; a no ball hit for four is five and
@@ -832,11 +1052,27 @@ private struct ExtrasSheet: View {
     let wheelMode: WagonWheelMode
     @Environment(\.dismiss) private var dismiss
 
-    @State private var kind: ExtraKind = .wide
-    @State private var runs = 0
+    @State private var kind: ExtraKind
+    @State private var runs: Int
     @State private var boundary = false
     @State private var offTheBat = true
     @State private var showWheel = false
+
+    init(store: CricketMatchStore, wheelMode: WagonWheelMode, start: ExtraKind) {
+        self.store = store
+        self.wheelMode = wheelMode
+        _kind = State(initialValue: start)
+        _runs = State(initialValue: Self.fewest(start))
+    }
+
+    /// A bye is at least one run; a penalty is always five.
+    private static func fewest(_ kind: ExtraKind) -> Int {
+        switch kind {
+        case .wide, .noBall: return 0
+        case .bye, .legBye: return 1
+        case .penalty: return 5
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -891,7 +1127,7 @@ private struct ExtrasSheet: View {
                 }
             }
             .onChange(of: kind) { _, new in
-                runs = new == .penalty ? 5 : 0
+                runs = Self.fewest(new)
                 boundary = false
                 offTheBat = true
             }
@@ -1008,6 +1244,7 @@ private struct RevisedOversSheet: View {
                     Section { Text(message).font(.footnote).foregroundStyle(FishersTheme.unavailable) }
                 }
             }
+            .lookList()
             .navigationTitle(t("sc.overs_reduced"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1142,6 +1379,7 @@ private struct WicketSheet: View {
                     }
                 }
             }
+            .lookList()
             .navigationTitle(t("sc.wicket"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1281,6 +1519,7 @@ private struct BowlerSheet: View {
                     }
                 }
             }
+            .lookList()
             .navigationTitle(t("sc.bowler"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1378,6 +1617,7 @@ private struct SecondInningsSheet: View {
                     Section { Text(message).font(.footnote).foregroundStyle(FishersTheme.unavailable) }
                 }
             }
+            .lookList()
             .navigationTitle(t("sc.second_innings"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1521,6 +1761,7 @@ private struct HandoverSheet: View {
                     Section { Text(message).font(.footnote).foregroundStyle(FishersTheme.unavailable) }
                 }
             }
+            .lookList()
             .navigationTitle(t("sc.the_book"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1622,6 +1863,7 @@ private struct CallItOffSheet: View {
                     }
                 }
             }
+            .lookList()
             .navigationTitle(t("ld.call_it_off"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1696,6 +1938,7 @@ private struct AwardSheet: View {
                     }
                 }
             }
+            .lookList()
             .navigationTitle(t("sc.player_of_the_match"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1796,6 +2039,7 @@ private struct SuperOverSheet: View {
                     Section { Text(message).font(.footnote).foregroundStyle(FishersTheme.unavailable) }
                 }
             }
+            .lookList()
             .navigationTitle(t("la.super_over"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1903,6 +2147,7 @@ private struct PenaltySheet: View {
                     }
                 }
             }
+            .lookList()
             .navigationTitle(t("sc.penalty_runs"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2001,6 +2246,7 @@ private struct BallCorrectionSheet: View {
                     }
                 }
             }
+            .lookList()
             .navigationTitle(t("sc.correct_a_ball"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2115,6 +2361,7 @@ struct FieldSheet: View {
                     }
                 }
             }
+            .lookList()
             .navigationTitle(t("sc.the_field"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

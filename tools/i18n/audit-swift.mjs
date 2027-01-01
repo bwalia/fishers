@@ -40,7 +40,9 @@ const NOT_COPY = [
 
 const files = execSync(`find "${appDir}" -name '*.swift'`, { encoding: "utf8" })
   .split("\n").filter(Boolean)
-  .filter((f) => !f.includes("/Generated/") && !f.endsWith("Localization.swift"));
+  .filter((f) => !f.includes("/Generated/") && !f.endsWith("Localization.swift"))
+  // Compiled only into a debug build, for the UI tests: no member reads it.
+  .filter((f) => !(f.endsWith("ForTests.swift") && readFileSync(f, "utf8").startsWith("#if DEBUG")));
 
 const findings = [];
 const catalogs = [];

@@ -48,6 +48,7 @@ import com.fishers.app.cricket.DeliveryView
 import com.fishers.app.cricket.Moment
 import com.fishers.app.cricket.Player
 import com.fishers.app.i18n.t
+import com.fishers.app.theme.look
 import kotlinx.coroutines.delay
 
 /**
@@ -56,10 +57,15 @@ import kotlinx.coroutines.delay
  * sunlight, and white on each of them is well past contrast at that size.
  */
 internal object BallColours {
-    val four = Color(0xFF1E5AA8)
-    val six = Color(0xFF6A1B9A)
-    val wicket = Color(0xFFB3261E)
-    val extra = Color(0xFF9A6700)
+    private val england: Boolean @Composable get() = MaterialTheme.look.isEngland
+
+    /** The painted scoreboard has one boundary colour; the figure tells a four from a six. */
+    val four: Color @Composable get() = if (england) MaterialTheme.colorScheme.primary else Color(0xFF1E5AA8)
+    val six: Color @Composable get() = if (england) MaterialTheme.colorScheme.primary else Color(0xFF6A1B9A)
+    val onBoundary: Color @Composable get() = if (england) MaterialTheme.colorScheme.onPrimary else Color.White
+    val wicket: Color @Composable get() = if (england) MaterialTheme.look.board.wicket else Color(0xFFB3261E)
+    val onWicket: Color @Composable get() = if (england) MaterialTheme.look.board.onWicket else Color.White
+    val extra: Color @Composable get() = if (england) MaterialTheme.colorScheme.tertiary else Color(0xFF9A6700)
 }
 
 /**
@@ -92,7 +98,7 @@ internal fun BallChip(ball: DeliveryView, dim: Boolean = false) {
     ) {
         Text(
             ball.label,
-            color = if (filled) Color.White else colour,
+            color = if (!filled) colour else if (ball.isWicket) BallColours.onWicket else BallColours.onBoundary,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
         )
@@ -207,9 +213,10 @@ internal fun MomentBanner(moment: Moment?, count: Int, modifier: Modifier = Modi
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(m.word, color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Black)
-            Text(m.who, color = Color.White, style = MaterialTheme.typography.titleMedium)
-            m.detail?.let { Text(it, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium) }
+            val words = if (m.kind == Moment.Kind.Wicket) BallColours.onWicket else BallColours.onBoundary
+            Text(m.word, color = words, fontSize = 40.sp, fontWeight = FontWeight.Black)
+            Text(m.who, color = words, style = MaterialTheme.typography.titleMedium)
+            m.detail?.let { Text(it, color = words.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }
