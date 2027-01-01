@@ -185,7 +185,7 @@ pub fn overs(balls: i32) -> String {
 }
 
 fn ratio(a: i32, b: i32) -> Option<f64> {
-    (b > 0).then(|| a as f64 / b as f64)
+    (b > 0).then_some(a as f64 / b as f64)
 }
 
 fn round1(x: f64) -> f64 {
