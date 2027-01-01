@@ -39,6 +39,21 @@ const DARK_COLOURS = [
   "border", "borderStrong", "onPrimary", "raised", "accentPale",
 ];
 
+/// Optional, all or nothing. Without them a brand gets the shared neutrals and
+/// reds the stylesheets carry, which is what Fishers does.
+const LIGHT_COLOURS = [
+  "surface2", "surface3", "fgSubtle", "border", "borderStrong",
+  "primaryTint", "accentPale", "alert", "alertPale",
+];
+
+/// The dark half of the alert colours, needed only beside a `light` block.
+const DARK_ALERT_COLOURS = ["alert", "onAlert"];
+
+const SHAPE = ["card", "control", "button"];
+
+/// What a theme file may set. The look, never the identity.
+export const THEME_KEYS = ["source", "ramp", "dark", "light", "shape", "type", "artwork"];
+
 const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 export class BrandError extends Error {}
@@ -153,6 +168,49 @@ export function validate(brand, source) {
   }
   for (const key of DARK_COLOURS) {
     problems.push(...colourProblem(brand?.dark?.[key], where(`dark.${key}`)));
+  }
+
+  if (brand?.light !== undefined) {
+    for (const key of LIGHT_COLOURS) {
+      problems.push(...colourProblem(brand.light?.[key], where(`light.${key}`)));
+    }
+    for (const key of DARK_ALERT_COLOURS) {
+      problems.push(...colourProblem(brand?.dark?.[key], where(`dark.${key}`)));
+    }
+  }
+
+  if (brand?.shape !== undefined) {
+    for (const key of SHAPE) {
+      if (!Number.isInteger(brand.shape?.[key]) || brand.shape[key] < 0) {
+        problems.push(`${where(`shape.${key}`)} must be a corner size in whole pixels`);
+      }
+    }
+  }
+
+  // Heading fonts the brand hosts itself. Text and scores stay in the faces
+  // every brand shares.
+  if (brand?.type !== undefined) {
+    for (const key of ["heading", "headingLarge"]) {
+      if (typeof brand.type?.[key] !== "string" || !brand.type[key].trim()) {
+        problems.push(`${where(`type.${key}`)} must name a font family`);
+      }
+    }
+    const faces = brand.type?.faces;
+    if (!Array.isArray(faces) || faces.length === 0) {
+      problems.push(`${where("type.faces")} must list the font files to host`);
+    } else {
+      faces.forEach((face, i) => {
+        for (const key of ["family", "weight", "file", "range"]) {
+          if (typeof face?.[key] !== "string" || !face[key].trim()) {
+            problems.push(`${where(`type.faces[${i}].${key}`)} is missing`);
+          }
+        }
+      });
+    }
+  }
+
+  if (brand?.artwork !== undefined && !/^brands\/[a-z0-9-]+(\/[a-z0-9-]+)*$/.test(brand.artwork)) {
+    problems.push(`${where("artwork")} must be a folder under brands/`);
   }
 
   for (const key of ["bundleId", "displayName", "googleIosClientId"]) {

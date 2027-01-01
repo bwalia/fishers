@@ -14,6 +14,10 @@
  *
  * Targets default to every platform: --web --android --ios --wslproxy.
  *
+ * BRAND_THEME=<name> builds a brand with brands/<id>/theme-<name>.yaml laid over
+ * it, for a brand that has one. Unset, nothing changes. `check` always checks
+ * every theme as well.
+ *
  * Nothing it writes is committed. Generated code that lives in the repo drifts
  * from the source it came from, which is the failure this exists to avoid.
  */
@@ -21,7 +25,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BrandError, checkContrast, listBrands, loadBrand } from "./src/brand.mjs";
+import { BrandError, checkContrast, listBrands, listThemes, loadBrand } from "./src/brand.mjs";
 import { webAssets, webFiles } from "./src/targets/web.mjs";
 import { androidFiles } from "./src/targets/android.mjs";
 import { iosFiles } from "./src/targets/ios.mjs";
@@ -120,6 +124,10 @@ function main(argv) {
       console.log(`\n${brand.name} (${id})`);
       ok = reportContrast(brand) && ok;
       reportUnfilled(brand);
+      for (const theme of listThemes(repoRoot, id)) {
+        console.log(`\n${brand.name} (${id}), theme "${theme}"`);
+        ok = reportContrast(loadBrand(repoRoot, id, theme)) && ok;
+      }
     }
     if (ok) console.log("\nEvery brand is readable.");
     return ok ? 0 : 1;
@@ -128,7 +136,7 @@ function main(argv) {
   if (command === "generate") {
     const [id, ...flags] = rest;
     if (!id) throw new BrandError("Which brand? Try: brand generate fishers");
-    const brand = loadBrand(repoRoot, id);
+    const brand = loadBrand(repoRoot, id, process.env.BRAND_THEME);
 
     // Generating an unreadable brand is worse than refusing to: it ships.
     console.log(`${brand.name} (${id})`);

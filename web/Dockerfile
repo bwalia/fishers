@@ -30,6 +30,11 @@ WORKDIR /app
 ARG BRAND=fishers
 ENV BRAND=$BRAND
 
+# The flag for a look that is not out yet: brands/<id>/theme-<name>.yaml. Empty
+# builds the brand as it is, and a brand without that theme ignores it.
+ARG BRAND_THEME=""
+ENV BRAND_THEME=$BRAND_THEME
+
 # The tool and the brand files, then its one dependency. Copied before the app
 # so a change to a page does not reinstall them.
 COPY tools/brand /brand-tool

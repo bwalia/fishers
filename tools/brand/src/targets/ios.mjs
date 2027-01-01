@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { artworkDir } from "../brand.mjs";
 
 /**
  * What the iOS build needs.
@@ -49,12 +50,12 @@ const ARTWORK = [
 ];
 
 function artwork(brand, repoRoot, assets) {
-  const from = join(repoRoot, "brands", brand.id);
+  const from = join(repoRoot, artworkDir(brand));
   const missing = ARTWORK.map(([n]) => n).filter((n) => !existsSync(join(from, n)));
   if (missing.length) {
     throw new Error(
       `${brand.name} has no ${missing.join(", ")}. Run \`npm --prefix tools/brand run icons\` ` +
-        `to render them from brands/${brand.id}/icon.* and mark.* — a build ` +
+        `to render them from ${artworkDir(brand)}/icon.* and mark.* — a build ` +
         `cannot fall back to another brand's mark.`,
     );
   }

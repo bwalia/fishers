@@ -15,7 +15,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { listBrands, loadBrand } from "./src/brand.mjs";
+import { artworkDir, listBrands, loadBrand } from "./src/brand.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -83,8 +83,8 @@ async function main() {
   const brands = wanted.length ? wanted : listBrands(repoRoot);
 
   for (const id of brands) {
-    const brand = loadBrand(repoRoot, id);
-    const dir = join(repoRoot, "brands", id);
+    const brand = loadBrand(repoRoot, id, process.env.BRAND_THEME);
+    const dir = join(repoRoot, artworkDir(brand));
     const sources = {};
     for (const source of ["mark", "icon"]) {
       sources[source] = sourceFile(dir, source);
