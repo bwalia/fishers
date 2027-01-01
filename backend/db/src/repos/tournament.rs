@@ -874,6 +874,15 @@ pub async fn book_ticket(
             notes = EXCLUDED.notes,
             status = CASE WHEN event_tickets.status = 'cancelled' THEN 'reserved'
                           ELSE event_tickets.status END,
+            -- A cancelled booking taken up again starts unpaid, so the old
+            -- payment goes with it. Left behind, it was carried onto the next
+            -- payment: a card payment showed as the earlier "transfer".
+            paid_at = CASE WHEN event_tickets.status = 'cancelled' THEN NULL
+                           ELSE event_tickets.paid_at END,
+            paid_by = CASE WHEN event_tickets.status = 'cancelled' THEN NULL
+                           ELSE event_tickets.paid_by END,
+            payment_method = CASE WHEN event_tickets.status = 'cancelled' THEN NULL
+                                  ELSE event_tickets.payment_method END,
             updated_at = NOW()
         RETURNING id, event_id, user_id, NULL::TEXT AS name, guests, guest_names, amount_cents,
                   currency, status, notes, created_at
@@ -976,7 +985,8 @@ pub async fn record_ticket_payment(
         r#"
         UPDATE event_tickets
         SET status = 'paid',
-            paid_at = COALESCE(paid_at, NOW()),
+            -- Only a ticket already paid keeps its date; any other starts now.
+            paid_at = CASE WHEN status = 'paid' THEN COALESCE(paid_at, NOW()) ELSE NOW() END,
             paid_by = $2,
             payment_method = $3,
             updated_at = NOW()

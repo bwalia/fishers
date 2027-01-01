@@ -188,6 +188,50 @@ check("and the ticket is paid", booking["tickets"][0]["status"], "paid")
 _, due = call("GET", "/me/payments-due", token=member)
 mine = [i for i in due["items"] if i["id"] == ticket["id"]]
 check("My tickets shows it paid", mine[0]["paid"] if mine else None, True)
+check("recorded as paid by card", sql(f"SELECT payment_method FROM event_tickets WHERE id = '{ticket['id']}'"),
+      "stripe")
+
+# --- A booking marked paid, cancelled, booked again, then paid by card -----
+# What happened on INT: the secretary recorded a transfer, the booking was
+# cancelled and made again, and the card payment that followed was booked as
+# the old transfer, dated the day before and stamped with the secretary.
+_, event2 = call("POST", "/events", {
+    "club_id": CID, "sport": "cricket", "event_subtype": "social", "title": f"Dinner {STAMP}",
+    "start_at": "2027-01-31T19:00:00Z", "end_at": "2027-01-31T22:00:00Z",
+    "ticket_price_cents": 2000, "ticket_capacity": 20, "guests_allowed": 2}, sec)
+_, t2 = call("POST", f"/events/{event2['id']}/tickets", {"guests": 0}, member)
+status, _ = call("POST", f"/tickets/{t2['id']}/mark-paid", {"method": "transfer"}, sec)
+check("the secretary records a transfer", status, 200)
+status, _ = call("POST", f"/tickets/{t2['id']}/cancel", None, member)
+check("the booking is cancelled", status, 200)
+sql(f"UPDATE event_tickets SET paid_at = paid_at - INTERVAL '1 day' WHERE id = '{t2['id']}'")
+status, again = call("POST", f"/events/{event2['id']}/tickets", {"guests": 2}, member)
+check("and made again for three", (status, again.get("status")), (200, "reserved"))
+check("which starts with no payment against it",
+      sql(f"SELECT COALESCE(payment_method, '-') || ',' || (paid_at IS NULL) || ',' || (paid_by IS NULL) "
+          f"FROM event_tickets WHERE id = '{t2['id']}'"), "-,true,true")
+
+status, opened = call("POST", f"/tickets/{t2['id']}/pay", {"return_to": "http://127.0.0.1:7311"}, member)
+check("paying for the new booking opens a payment", status, 200)
+PID = opened["payment_id"]
+sql(f"UPDATE payments SET stripe_account_id = '{ACCT}' WHERE id = '{PID}'")
+# Paid with details saved in Link: Stripe's charge carries no `card`.
+status, out = webhook({"id": f"evt_{uuid.uuid4().hex}", "type": "charge.succeeded", "account": ACCT,
+                       "data": {"object": {"id": f"ch_{uuid.uuid4().hex}", "metadata": {"fishers_payment_id": PID},
+                                           "receipt_url": "https://pay.stripe.com/receipts/smoke",
+                                           "payment_method_details": {"type": "link", "link": {}}}}},
+                      CONNECT)
+check("a Link charge is accepted", (out or {}).get("recorded"), "charge")
+check("and recorded as Link", sql(f"SELECT card_brand FROM payments WHERE id = '{PID}'"), "link")
+status, out = completed(ACCT, CONNECT)
+check("the card payment settles it", (out or {}).get("acted"), True)
+check("as paid by card, today, by nobody on the committee",
+      sql(f"SELECT status || ',' || payment_method || ',' || (paid_at > NOW() - INTERVAL '1 minute') "
+          f"|| ',' || (paid_by IS NULL) FROM event_tickets WHERE id = '{t2['id']}'"),
+      "paid,stripe,true,true")
+status, out = completed(ACCT, CONNECT)
+check("a replayed settlement changes nothing",
+      sql(f"SELECT payment_method FROM event_tickets WHERE id = '{t2['id']}'"), "stripe")
 
 # --- The club takes our access away from Stripe's side --------------------
 status, out = webhook({"id": f"evt_{uuid.uuid4().hex}", "type": "account.application.deauthorized",
