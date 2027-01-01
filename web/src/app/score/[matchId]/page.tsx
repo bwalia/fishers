@@ -1,5 +1,8 @@
 "use client";
 
+import { look } from "@/brand.generated";
+import { Ball, Plates } from "@/components/look/Board";
+import { LeaveGuard } from "@/components/look/LeaveGuard";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -2861,7 +2864,9 @@ function LivePanel({
   }, [ballCount, match.id, locale, aiOn, synced]);
 
   useEffect(() => {
-    setAskShot(localStorage.getItem(ASK_KEY) !== "0");
+    // Big keys promise one tap for a normal ball, so there the question is
+    // off until the scorer ticks it.
+    setAskShot(look ? localStorage.getItem(ASK_KEY) === "1" : localStorage.getItem(ASK_KEY) !== "0");
     setAiOn(localStorage.getItem(AI_KEY) !== "0");
   }, []);
   const toggleAsk = (on: boolean) => {
@@ -3014,7 +3019,8 @@ function LivePanel({
   })();
 
   return (
-    <div className="score-layout">
+    <div className={scoring ? "score-layout is-scoring" : "score-layout"}>
+      {look && scoring && <LeaveGuard />}
       {/* Three blocks, deliberately siblings rather than two columns of
           stacked content: on a phone the dial has to come between the state
           of the match and the commentary, and it cannot do that from inside
@@ -3028,9 +3034,13 @@ function LivePanel({
           <span className="ground-pitch" aria-hidden="true" />
           <div className="ground-row">
             <div className="ground-score">
-              <span className="scoreline">
-                {inn.runs}/{inn.wickets}
-              </span>
+              {look ? (
+                <Plates score={`${inn.runs}/${inn.wickets}`} />
+              ) : (
+                <span className="scoreline">
+                  {inn.runs}/{inn.wickets}
+                </span>
+              )}
               <span className="ground-overs">
                 {t("sc.overs_of", { balls: overs(inn.legal_balls), limit: oversAvailable })}
               </span>
@@ -3082,6 +3092,18 @@ function LivePanel({
             </div>
           )}
         </div>
+
+        {look && (
+          <p className="eng-board-over">
+            <span>{t("rest.this_over")}</span>
+            <span className="balls" dir="ltr">
+              {ballsIn(currentOver).map((b, i) => <Ball key={i}>{b.is_wicket ? "W" : b.label}</Ball>)}
+              {Array.from({ length: Math.max(0, 6 - ballsIn(currentOver).filter((b) => b.is_legal).length) }, (_, i) => (
+                <Ball key={`n${i}`} />
+              ))}
+            </span>
+          </p>
+        )}
 
         <div style={{ display: "flex", gap: "var(--s2)", flexWrap: "wrap", marginBottom: "var(--s3)" }}>
           {inn.free_hit && <span className="tag gold">{t("sc.free_hit")}</span>}
@@ -3241,7 +3263,9 @@ function LivePanel({
             </label>
           </div>
           <div className="dial">
-            {[0, 1, 2, 3, 4, 5, 6].map((n) => (
+            {/* Six big keys in the England look; a five is rare enough to sit
+                with the extras. */}
+            {(look ? [0, 1, 2, 3, 4, 6] : [0, 1, 2, 3, 4, 5, 6]).map((n) => (
               <button
                 key={n}
                 className={`btn${n === 4 ? " four" : ""}${n === 6 ? " six" : ""}`}
@@ -3263,7 +3287,13 @@ function LivePanel({
                 {t(`extra.${k}` as Key)}
               </button>
             ))}
+            {look && (
+              <button className="btn" type="button" disabled={!canAct || needsBowler} onClick={() => startRuns(5)}>
+                {t("eng.five")}
+              </button>
+            )}
             <button className="btn danger" type="button" disabled={!canAct || needsBowler} onClick={() => setSheet("wicket")}>
+              {look && <b aria-hidden="true">W</b>}
               {t("sc.wicket")}
             </button>
             <button
@@ -3276,10 +3306,10 @@ function LivePanel({
             >
               {t("sc.one_short")}
             </button>
-            <button className="btn ghost" type="button" disabled={!canAct} onClick={() => send({ type: "undo_last" })}>
-              <Icon name="arrowLeft" size={16} /> {t("sc.undo")}
+            <button className="btn ghost undo" type="button" disabled={!canAct} onClick={() => send({ type: "undo_last" })}>
+              <Icon name="arrowLeft" size={16} /> {t(look ? "eng.undo_last" : "sc.undo")}
             </button>
-            <button className="btn ghost" type="button" disabled={!canAct} onClick={() => setSheet("more")}>
+            <button className="btn ghost more" type="button" disabled={!canAct} onClick={() => setSheet("more")}>
               {t("sc.more")}
             </button>
           </div>

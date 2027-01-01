@@ -234,3 +234,113 @@ body:has(.eng-home) :is(.app-banner, .site-foot-app) { display: none; }
 .club-face { display: flex; align-items: center; gap: var(--s5); }
 .club-face p { margin: 0; color: var(--fg-muted); }
 .club-face h2 { margin: 0; font: 700 1.5rem/1.3 var(--font-heading); }
+
+/* ---- signed-in home ---- */
+.match-first { display: grid; gap: var(--s5); align-items: center; margin-bottom: var(--s5); padding: clamp(20px, 3vw, 36px); border: 2px solid var(--gold-400); border-radius: var(--radius); }
+@media (min-width: 800px) { .match-first { grid-template-columns: minmax(0, 1fr) auto; } }
+.mf-text { display: grid; gap: var(--s3); justify-items: start; min-width: 0; }
+.mf-text :is(p, h2) { margin: 0; }
+.mf-text h2 { font-size: clamp(1.5rem, 1.2rem + 1.3vw, 2.2rem); line-height: 1.2; overflow-wrap: anywhere; }
+.mf-text h2 a { color: inherit; }
+.mf-text h2 small { font-size: 0.65em; color: var(--fg-muted); }
+.mf-text p:not(.eng-eyebrow) { font-size: 1.1rem; color: var(--fg-muted); }
+.mf-answer { display: flex; flex-wrap: wrap; gap: var(--s2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.mf-answer legend { margin-bottom: var(--s3); font-weight: 600; font-size: 1.1rem; }
+.mf-answer .btn { min-height: 52px; flex: 1 1 auto; padding-inline: 22px; font-size: 1.05rem; }
+.mf-answer p { flex-basis: 100%; margin: 0; font-weight: 600; color: var(--live); }
+
+/* ---- scoring: big keys ----
+   Square keys that fill the thumb's half of a phone, ink on white in the sun.
+   Nothing here decides what a tap does; that is the same code for every look. */
+html[data-look="england"] .score-state .ground {
+  display: block; width: 100%; max-width: none; height: auto; min-height: 0; aspect-ratio: auto;
+  margin: 0 0 var(--s3); padding: 0; border: 0; border-radius: 0; background: none; overflow: visible;
+}
+[data-look="england"] .ground::before,
+[data-look="england"] .ground-pitch { display: none; }
+[data-look="england"] .ground-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); justify-items: stretch; }
+[data-look="england"] .ground-batters { display: contents; }
+[data-look="england"] .ground .ground-score {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; width: auto;
+  padding: 0; border: 0; background: none; box-shadow: none; text-align: start;
+}
+[data-look="england"] .ground-score :is(.ground-overs, .ground-rates) { font: 600 1.15rem/1.3 var(--font-display); color: var(--fg); }
+[data-look="england"] .ground .card { width: auto; min-width: 0; margin: 0; padding: 10px 12px; box-shadow: none; border-color: var(--border-strong); }
+[data-look="england"] .ground .card.on-strike { border: 2px solid var(--primary-ink); }
+[data-look="england"] .ground .on-strike-mark { background: var(--primary); color: var(--on-primary); }
+[data-look="england"] .ground .who-name { font-weight: 600; }
+[data-look="england"] .ground .who-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-look="england"] .ground .who-figs { font: 700 1.5rem/1.2 var(--font-display); }
+[data-look="england"] .ground-chase { display: block; width: auto; margin-top: var(--s2); text-align: start; }
+[data-look="england"] .ground-chase > div:nth-child(2) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 0; border: 0; background: none; box-shadow: none; }
+[data-look="england"] .ground-chase :is(strong, .subtle) { font-size: 1.15rem; color: var(--fg); }
+[data-look="england"] .score-state .eng-board-over { margin: 0 0 var(--s3); }
+
+[data-look="england"] .dial { gap: 8px; justify-items: stretch; }
+[data-look="england"] .dial .btn.btn {
+  width: auto; height: clamp(84px, 13vh, 132px); grid-column: auto;
+  border: 2px solid var(--fg); border-radius: 6px; box-shadow: none;
+  font-size: 3rem;
+}
+[data-look="england"] .dial .btn:not(.primary) { background: var(--surface); color: var(--fg); }
+[data-look="england"] .dial .btn:is(.four, .six) { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+[data-look="england"] .dial .btn:hover:not(:disabled) { transform: none; box-shadow: none; }
+[data-look="england"] .controls .actions { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+[data-look="england"] .controls .actions .btn { grid-column: span 2; min-height: 56px; padding-inline: 6px; font-weight: 600; white-space: normal; border-color: var(--fg-subtle); color: var(--fg); }
+[data-look="england"] .controls .actions .btn.danger { order: -2; grid-column: 1 / -1; min-height: 62px; gap: 12px; font-size: 1.3rem; background: var(--live); border-color: var(--live); color: var(--on-live); }
+[data-look="england"] .controls .actions .btn.danger b { font: 700 1.9rem/1 var(--font-display); }
+[data-look="england"] .controls .actions .btn.undo { order: -1; grid-column: 1 / -1; border: 2px solid var(--fg); }
+[data-look="england"] .controls .actions .btn.more { grid-column: 1 / -1; }
+[data-look="england"] .controls .actions .btn.primary { background: var(--primary); color: var(--on-primary); }
+
+/* Balls in the over history and the commentary, in the same boxes. */
+[data-look="england"] .ball-chip:is(.four, .six) { background: var(--primary); color: var(--on-primary); }
+
+/* A phone in a scorer's hand: the keys come up under the score. The shop
+   window, the tab bar and the match's small print wait until the page is
+   scrolled or left; the top bar stays, so there is always a way out. */
+@media (max-width: 699px) {
+  [data-look="england"] body:has(.is-scoring) :is(.app-banner, .tabbar, .more-sheet) { display: none; }
+  [data-look="england"] body:has(.is-scoring) .topbar { margin-bottom: var(--s2); }
+  [data-look="england"] body:has(.is-scoring) .match-head { margin-bottom: var(--s2); padding-bottom: 0; border: 0; }
+  [data-look="england"] body:has(.is-scoring) .match-head-meta { display: none; }
+  [data-look="england"] .is-scoring { gap: var(--s2); }
+  [data-look="england"] .is-scoring .ground .who-sub { display: none; }
+  [data-look="england"] .is-scoring .plates { font-size: 3.6rem; }
+  [data-look="england"] .is-scoring .controls > .panel { margin: 0 0 8px; padding: 0; border: 0; background: none; box-shadow: none; }
+  [data-look="england"] .is-scoring .controls .panel-head { margin-bottom: 6px; }
+  [data-look="england"] .is-scoring .controls > .panel > h2 { display: none; }
+}
+
+/* The mark sits beside the figures, so the name keeps the whole width. */
+[data-look="england"] .ground .card { position: relative; }
+[data-look="england"] .ground .on-strike-mark { position: absolute; inset-block-end: 10px; inset-inline-end: 10px; }
+.match-first-wait { height: 260px; margin-bottom: var(--s5); }
+
+/* No signal: said in words, on a strip nobody can miss, and not in red. */
+[data-look="england"] .sync-chip.offline { border: 0; background: var(--gold-400); color: #101c17; font-size: 1rem; }
+[data-look="england"] .sync-chip.offline .sync-note { color: inherit; font-size: 0.95rem; }
+
+/* Undo never scrolls away on a phone. */
+@media (max-width: 699px) {
+  /* Six keys and Undo inside a phone browser's short window, signal or not. */
+  [data-look="england"] .is-scoring .controls .dial .btn.btn { height: clamp(70px, 11.5vh, 132px); }
+  [data-look="england"] .is-scoring .score-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); }
+  [data-look="england"] .is-scoring .score-state > * { margin-bottom: var(--s2) !important; }
+  [data-look="england"] .is-scoring .score-state .ground { flex: 1 0 100%; }
+  [data-look="england"] .is-scoring .eng-board-over > span:first-child { position: absolute; clip-path: inset(50%); }
+  [data-look="england"] .is-scoring .ball-box { min-width: 32px; height: 32px; }
+  [data-look="england"] body:has(.is-scoring) .sync-chip { margin: 0 52px var(--s2) 0; margin-inline: 0 52px; }
+  [data-look="england"] body:has(.is-scoring) .sync-note { position: absolute; clip-path: inset(50%); }
+  [data-look="england"] .is-scoring .controls .actions .btn.undo {
+    position: fixed; z-index: 30; inset-inline: 0; bottom: 0; width: auto; min-height: 60px; border-width: 2px 0 0; border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom); background: var(--surface); font-size: 1.1rem; transform: none;
+  }
+  [data-look="england"] body:has(.is-scoring) { padding-bottom: 76px; }
+}
+
+/* Gold tags on a dark page: brass on deep brown, not brown on brown. */
+:root[data-look="england"][data-theme="dark"] .tag.gold { color: var(--gold-400); background: #322611; }
+@media (prefers-color-scheme: dark) {
+  :root[data-look="england"]:not([data-theme="light"]) .tag.gold { color: var(--gold-400); background: #322611; }
+}

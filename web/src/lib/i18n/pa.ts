@@ -6304,4 +6304,15 @@ export const pa: Dict = {
   "eng.won_of_n": "{played} ਵਿੱਚੋਂ {won}",
   "eng.kept_on": "ਮੈਚ ਅਤੇ ਅੰਕੜੇ {brand} ਤੇ।",
 
+  // MARK: The England look: signed-in home and scoring. Punjabi is a draft until a native speaker signs it off.
+  "eng.no_matches": "ਅਜੇ ਕੋਈ ਮੈਚ ਨਹੀਂ",
+  "eng.roller": "ਰੋਲਰ ਤਿਆਰ ਹੈ, ਜਦੋਂ ਤੁਸੀਂ ਤਿਆਰ ਹੋਵੋ।",
+  "eng.answer_not_saved": "ਤੁਹਾਡਾ ਜਵਾਬ ਸੇਵ ਨਹੀਂ ਹੋਇਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "eng.five": "5 ਦੌੜਾਂ",
+  "eng.undo_last": "ਆਖਰੀ ਗੇਂਦ ਵਾਪਸ",
+
+  // MARK: The England look: leaving the scoring screen. Punjabi is a draft.
+  "eng.leave_scoring": "ਸਕੋਰਿੰਗ ਛੱਡਣੀ ਹੈ? ਹੁਣ ਤੱਕ ਦੀ ਹਰ ਗੇਂਦ ਸੇਵ ਹੈ।",
+  // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
+
 };
