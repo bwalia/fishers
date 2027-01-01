@@ -110,7 +110,24 @@ export default function ScorerPage({
   /// exist — so their name on the scorecard stays plain text.
   const squad = useSquad(matchId);
 
+  /// Balls a closed page left on this device, taken back up before anything
+  /// else is asked. Loading used to save the server's copy over them, so a
+  /// scorer who closed the page with no signal and came back with some lost
+  /// every ball in between.
+  const restoring = useRef<Promise<void> | null>(null);
+  const restore = useCallback(() => {
+    restoring.current ??= loadOutbox(matchId).then((kept) => {
+      if (!kept || kept.pending.length === 0) return;
+      queued.current = kept.pending as Record<string, unknown>[];
+      log.current = (kept.log ?? []) as LogEvent[];
+      setMatch((cur) => cur ?? (kept.match as MatchResponse));
+      setSync("offline");
+    });
+    return restoring.current;
+  }, [matchId]);
+
   const load = useCallback(async () => {
+    await restore();
     try {
       const next = await api<MatchResponse>("GET", `/cricket/matches/${matchId}`);
       // Never step backwards. A refetch started before the scorer's latest
@@ -146,7 +163,7 @@ export default function ScorerPage({
       }
       setError(readErr(err, t("la.could_not_load_the_match")));
     }
-  }, [matchId, t]);
+  }, [matchId, restore, t]);
 
   /// Push whatever is queued. Everything goes in one batch: the API takes up
   /// to 500 events and applies a batch it has already seen as nothing, so a
@@ -215,7 +232,7 @@ export default function ScorerPage({
 
   useEffect(() => {
     if (!authed) return;
-    load();
+    load().then(flush);
     // Live: every ball, the toss, a handover or the result arrives the moment
     // it is recorded — for everyone watching, players included. The event only
     // says the match changed; the refetch goes through the normal endpoint.
@@ -228,7 +245,7 @@ export default function ScorerPage({
       stop();
       window.clearInterval(timer);
     };
-  }, [authed, load, matchId]);
+  }, [authed, flush, load, matchId]);
 
   /// The log this screen's state came from, asking the server only when this
   /// device does not already hold all of it.
