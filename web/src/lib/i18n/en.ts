@@ -6321,6 +6321,18 @@ export const en = {
   "eng.won_of_n": "{won} of {played}",
   "eng.kept_on": "Fixtures and figures kept on {brand}.",
 
+  // MARK: The England look: signed-in home and scoring. Punjabi is a draft until a native speaker signs it off.
+  "eng.no_matches": "No matches yet",
+  "eng.roller": "The roller is ready when you are.",
+  "eng.answer_not_saved": "Your answer was not saved. Try again.",
+  "eng.five": "5 runs",
+  "eng.undo_last": "Undo last ball",
+
+  // MARK: The England look: leaving the scoring screen. Punjabi is a draft.
+  "eng.leave_scoring": "Leave scoring? Every ball so far is saved.",
+  // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
+  "sc.undo_needs_signal": "This device does not hold the whole match yet, so it cannot undo without signal. Try again when you are back online.",
+
 } as const;
 
 /// Every key the product can say. Derived, never written by hand.

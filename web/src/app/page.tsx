@@ -24,7 +24,8 @@ import { ProfileStrength } from "@/components/ProfileStrength";
 import { WorldScoresPanel } from "@/components/WorldScores";
 import { overs, type MatchResponse } from "@/lib/cricket";
 import { PRACTICE_LABEL, isPractice, seriesWeek, sessionNote } from "@/lib/sessions";
-import { brand } from "@/brand.generated";
+import { brand, look } from "@/brand.generated";
+import { MatchFirst } from "@/components/look/MatchFirst";
 import { useT } from "@/lib/i18n/provider";
 import type { Key } from "@/lib/i18n/en";
 
@@ -95,6 +96,8 @@ export default function HomePage() {
   const upcoming = events
     .filter((e) => new Date(e.start_at).getTime() > Date.now())
     .sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const on = upcoming.filter((e) => e.status === "scheduled");
+  const nextMatch = on.find((e) => !isPractice(e.event_subtype)) ?? on[0];
 
   // The only homepage a crawler ever sees. `checked` turns true in an effect,
   // and a first-pass crawl runs no effects, so this branch used to return an
@@ -125,6 +128,12 @@ export default function HomePage() {
       </section>
 
       {error && <p className="error">{error}</p>}
+
+      {/* Its space is held while the fixtures are looked through for a live
+          match, so nothing below jumps under a thumb. */}
+      {look && clubs.length > 0 && (loaded
+        ? <MatchFirst live={live[0]} next={nextMatch} userId={user.id} />
+        : <div className="skeleton match-first-wait" />)}
 
       <PendingInvites onJoined={load} onCount={setInvitesCount} />
       {loaded && <YouOwe />}
@@ -157,7 +166,7 @@ export default function HomePage() {
 
       {clubs.length > 0 && (
         <>
-          <div className="grid" style={{ marginBottom: "var(--s4)" }}>
+          {!look && <div className="grid" style={{ marginBottom: "var(--s4)" }}>
             <div className="stat primary">
               <div className="stat-label">Clubs</div>
               <div className="stat-value">{clubs.length}</div>
@@ -173,9 +182,10 @@ export default function HomePage() {
               <div className="stat-value">{live.length}</div>
               <div className="stat-sub">{t("rest.matches_to_score")}</div>
             </div>
-          </div>
+          </div>}
 
-          {live.length > 0 && (
+          {/* The England look has already led with the first one. */}
+          {live.length > (look ? 1 : 0) && (
             <div className="panel">
               <div className="panel-head">
                 <h2>{t("rest.in_progress")}</h2>

@@ -1,5 +1,8 @@
 "use client";
 
+import { look } from "@/brand.generated";
+import { Ball, Plates } from "@/components/look/Board";
+import { LeaveGuard } from "@/components/look/LeaveGuard";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -51,7 +54,7 @@ import {
   titleCase,
 } from "@/lib/cricket";
 import { brand } from "@/brand.generated";
-import { apply as engineApply } from "@/lib/engine";
+import { apply as engineApply, replay as engineReplay } from "@/lib/engine";
 import {
   clear as clearOutbox,
   load as loadOutbox,
@@ -59,6 +62,7 @@ import {
   syncLabel,
   type SyncState,
 } from "@/lib/outbox";
+import { wholeLog, type LogEvent } from "@/lib/match-log";
 
 /// The device the book is held on. The API ties the scoring lock to it, so it
 /// has to survive a refresh or the scorer loses their own claim.
@@ -101,6 +105,8 @@ export default function ScorerPage({
   /// middle of that would number the next ball from a stale queue.
   const queued = useRef<Record<string, unknown>[]>([]);
   const [sync, setSync] = useState<SyncState>("saved");
+  /// Every event so far, kept for undo: see `match-log.ts`.
+  const log = useRef<LogEvent[]>([]);
   /// Both team sheets as the clubs hold them, which is the only thing that
   /// says who on the card is a Fishers player. A guest is a name the scorer
   /// typed with an id this browser invented, and their profile does not
@@ -123,6 +129,7 @@ export default function ScorerPage({
           matchId,
           match: next,
           pending: [],
+          log: log.current,
           lastSeq: next.last_seq,
           deviceId: deviceId(),
           updatedAt: Date.now(),
@@ -135,6 +142,7 @@ export default function ScorerPage({
       const kept = await loadOutbox(matchId);
       if (kept) {
         queued.current = kept.pending as Record<string, unknown>[];
+        if (log.current.length === 0) log.current = (kept.log ?? []) as LogEvent[];
         setMatch((cur) => cur ?? (kept.match as MatchResponse));
         setSync(kept.pending.length > 0 ? "offline" : "saved");
         return;
@@ -225,6 +233,29 @@ export default function ScorerPage({
     };
   }, [authed, load, matchId]);
 
+  /// The log this screen's state came from, asking the server only when this
+  /// device does not already hold all of it.
+  const logUpTo = useCallback(async (lastSeq: number): Promise<LogEvent[] | null> => {
+    const waiting = queued.current as LogEvent[];
+    let whole = wholeLog(log.current, waiting, lastSeq);
+    if (!whole) {
+      const sent = await api<LogEvent[]>("GET", `/cricket/matches/${matchId}/events`).catch(() => []);
+      whole = wholeLog(sent, waiting, lastSeq);
+    }
+    if (whole) log.current = whole;
+    return whole;
+  }, [matchId]);
+
+  // Fetched when the scorer picks up the book, not when they first need it:
+  // by then the signal may have gone.
+  const iScore = !!match?.can_score && match.active_scorer_user_id === getStoredUser()?.id;
+  const haveMatch = (match?.last_seq ?? 0) > 0;
+  const seqNow = useRef(0);
+  seqNow.current = match?.last_seq ?? 0;
+  useEffect(() => {
+    if (iScore && haveMatch) logUpTo(seqNow.current);
+  }, [iScore, haveMatch, logUpTo]);
+
   /// Every action is one event appended to the log. The server replays the log,
   /// applies the Laws and hands back the new state — the browser never decides
   /// anything itself, so it cannot disagree with the app.
@@ -276,7 +307,13 @@ export default function ScorerPage({
       let applied: MatchResponse;
       try {
         let state: unknown = match.state;
-        for (const event of events) state = await engineApply(state, event);
+        if (kind.type === "undo_last") {
+          const before = await logUpTo(match.last_seq);
+          if (!before) throw new Error(t("sc.undo_needs_signal"));
+          state = await engineReplay([...before, ...events]);
+        } else {
+          for (const event of events) state = await engineApply(state, event);
+        }
         applied = {
           ...match,
           state: state as MatchResponse["state"],
@@ -292,11 +329,13 @@ export default function ScorerPage({
       // On screen immediately, and on disk before the network is asked for
       // anything: a scorer who loses signal mid-over keeps the over.
       setMatch(applied);
+      log.current = [...log.current, ...(events as LogEvent[])];
       queued.current = [...queued.current, ...events];
       await saveOutbox({
         matchId,
         match: applied,
         pending: queued.current,
+        log: log.current,
         lastSeq: seq,
         deviceId: deviceId(),
         updatedAt: Date.now(),
@@ -306,7 +345,7 @@ export default function ScorerPage({
       setBusy(false);
       await flush();
     },
-    [match, matchId, flush, t]
+    [match, matchId, flush, logUpTo, t]
   );
 
   const claim = async (force: boolean) => {
@@ -2808,7 +2847,9 @@ function LivePanel({
   }, [ballCount, match.id, locale, aiOn, synced]);
 
   useEffect(() => {
-    setAskShot(localStorage.getItem(ASK_KEY) !== "0");
+    // Big keys promise one tap for a normal ball, so there the question is
+    // off until the scorer ticks it.
+    setAskShot(look ? localStorage.getItem(ASK_KEY) === "1" : localStorage.getItem(ASK_KEY) !== "0");
     setAiOn(localStorage.getItem(AI_KEY) !== "0");
   }, []);
   const toggleAsk = (on: boolean) => {
@@ -2961,7 +3002,8 @@ function LivePanel({
   })();
 
   return (
-    <div className="score-layout">
+    <div className={scoring ? "score-layout is-scoring" : "score-layout"}>
+      {look && scoring && <LeaveGuard />}
       {/* Three blocks, deliberately siblings rather than two columns of
           stacked content: on a phone the dial has to come between the state
           of the match and the commentary, and it cannot do that from inside
@@ -2975,9 +3017,13 @@ function LivePanel({
           <span className="ground-pitch" aria-hidden="true" />
           <div className="ground-row">
             <div className="ground-score">
-              <span className="scoreline">
-                {inn.runs}/{inn.wickets}
-              </span>
+              {look ? (
+                <Plates score={`${inn.runs}/${inn.wickets}`} />
+              ) : (
+                <span className="scoreline">
+                  {inn.runs}/{inn.wickets}
+                </span>
+              )}
               <span className="ground-overs">
                 {t("sc.overs_of", { balls: overs(inn.legal_balls), limit: oversAvailable })}
               </span>
@@ -3029,6 +3075,18 @@ function LivePanel({
             </div>
           )}
         </div>
+
+        {look && (
+          <p className="eng-board-over">
+            <span>{t("rest.this_over")}</span>
+            <span className="balls" dir="ltr">
+              {ballsIn(currentOver).map((b, i) => <Ball key={i}>{b.is_wicket ? "W" : b.label}</Ball>)}
+              {Array.from({ length: Math.max(0, 6 - ballsIn(currentOver).filter((b) => b.is_legal).length) }, (_, i) => (
+                <Ball key={`n${i}`} />
+              ))}
+            </span>
+          </p>
+        )}
 
         <div style={{ display: "flex", gap: "var(--s2)", flexWrap: "wrap", marginBottom: "var(--s3)" }}>
           {inn.free_hit && <span className="tag gold">{t("sc.free_hit")}</span>}
@@ -3188,7 +3246,9 @@ function LivePanel({
             </label>
           </div>
           <div className="dial">
-            {[0, 1, 2, 3, 4, 5, 6].map((n) => (
+            {/* Six big keys in the England look; a five is rare enough to sit
+                with the extras. */}
+            {(look ? [0, 1, 2, 3, 4, 6] : [0, 1, 2, 3, 4, 5, 6]).map((n) => (
               <button
                 key={n}
                 className={`btn${n === 4 ? " four" : ""}${n === 6 ? " six" : ""}`}
@@ -3210,7 +3270,13 @@ function LivePanel({
                 {t(`extra.${k}` as Key)}
               </button>
             ))}
+            {look && (
+              <button className="btn" type="button" disabled={!canAct || needsBowler} onClick={() => startRuns(5)}>
+                {t("eng.five")}
+              </button>
+            )}
             <button className="btn danger" type="button" disabled={!canAct || needsBowler} onClick={() => setSheet("wicket")}>
+              {look && <b aria-hidden="true">W</b>}
               {t("sc.wicket")}
             </button>
             <button
@@ -3223,10 +3289,10 @@ function LivePanel({
             >
               {t("sc.one_short")}
             </button>
-            <button className="btn ghost" type="button" disabled={!canAct} onClick={() => send({ type: "undo_last" })}>
-              <Icon name="arrowLeft" size={16} /> {t("sc.undo")}
+            <button className="btn ghost undo" type="button" disabled={!canAct} onClick={() => send({ type: "undo_last" })}>
+              <Icon name="arrowLeft" size={16} /> {t(look ? "eng.undo_last" : "sc.undo")}
             </button>
-            <button className="btn ghost" type="button" disabled={!canAct} onClick={() => setSheet("more")}>
+            <button className="btn ghost more" type="button" disabled={!canAct} onClick={() => setSheet("more")}>
               {t("sc.more")}
             </button>
           </div>
