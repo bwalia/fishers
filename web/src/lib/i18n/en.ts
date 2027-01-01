@@ -6192,6 +6192,9 @@ export const en = {
   "cardpay.how_bank_transfer": "Until the club connects Stripe, players pay it by bank transfer or in person. The iPhone and Android apps never take payment.",
   "cardpay.club_cards_off": "This club doesn't take card payments yet. Pay the club by bank transfer or in person.",
   "cardpay.app_opens_stripe": "Stripe's page opens in your browser. When you are done, come back here. Members still pay on {host}.",
+  // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
+  "sc.undo_needs_signal": "This device does not hold the whole match yet, so it cannot undo without signal. Try again when you are back online.",
+
 } as const;
 
 /// Every key the product can say. Derived, never written by hand.

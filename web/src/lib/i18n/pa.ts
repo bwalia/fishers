@@ -6173,4 +6173,7 @@ export const pa: Dict = {
   "cardpay.how_bank_transfer": "ਜਦੋਂ ਤੱਕ ਕਲੱਬ Stripe ਨਹੀਂ ਜੋੜਦਾ, ਖਿਡਾਰੀ ਬੈਂਕ ਟ੍ਰਾਂਸਫ਼ਰ ਜਾਂ ਹੱਥੋਂ-ਹੱਥ ਭੁਗਤਾਨ ਕਰਦੇ ਹਨ। iPhone ਅਤੇ Android ਐਪਾਂ ਕਦੇ ਭੁਗਤਾਨ ਨਹੀਂ ਲੈਂਦੀਆਂ।",
   "cardpay.club_cards_off": "ਇਹ ਕਲੱਬ ਹਾਲੇ ਕਾਰਡ ਭੁਗਤਾਨ ਨਹੀਂ ਲੈਂਦਾ। ਕਲੱਬ ਨੂੰ ਬੈਂਕ ਟ੍ਰਾਂਸਫ਼ਰ ਜਾਂ ਹੱਥੋਂ-ਹੱਥ ਭੁਗਤਾਨ ਕਰੋ।",
   "cardpay.app_opens_stripe": "Stripe ਦਾ ਪੰਨਾ ਤੁਹਾਡੇ ਬ੍ਰਾਊਜ਼ਰ ਵਿੱਚ ਖੁੱਲ੍ਹਦਾ ਹੈ। ਪੂਰਾ ਹੋਣ ਤੋਂ ਬਾਅਦ ਇੱਥੇ ਵਾਪਸ ਆਓ। ਮੈਂਬਰ ਅਜੇ ਵੀ {host} 'ਤੇ ਭੁਗਤਾਨ ਕਰਦੇ ਹਨ।",
+  // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
+  "sc.undo_needs_signal": "ਇਸ ਡਿਵਾਈਸ 'ਤੇ ਅਜੇ ਪੂਰਾ ਮੈਚ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਸਿਗਨਲ ਤੋਂ ਬਿਨਾਂ ਗੇਂਦ ਵਾਪਸ ਨਹੀਂ ਹੋ ਸਕਦੀ। ਆਨਲਾਈਨ ਹੋਣ 'ਤੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+
 };

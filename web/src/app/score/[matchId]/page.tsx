@@ -51,7 +51,7 @@ import {
   titleCase,
 } from "@/lib/cricket";
 import { brand } from "@/brand.generated";
-import { apply as engineApply } from "@/lib/engine";
+import { apply as engineApply, replay as engineReplay } from "@/lib/engine";
 import {
   clear as clearOutbox,
   load as loadOutbox,
@@ -59,6 +59,7 @@ import {
   syncLabel,
   type SyncState,
 } from "@/lib/outbox";
+import { wholeLog, type LogEvent } from "@/lib/match-log";
 
 /// The device the book is held on. The API ties the scoring lock to it, so it
 /// has to survive a refresh or the scorer loses their own claim.
@@ -101,6 +102,8 @@ export default function ScorerPage({
   /// middle of that would number the next ball from a stale queue.
   const queued = useRef<Record<string, unknown>[]>([]);
   const [sync, setSync] = useState<SyncState>("saved");
+  /// Every event so far, kept for undo: see `match-log.ts`.
+  const log = useRef<LogEvent[]>([]);
   /// Both team sheets as the clubs hold them, which is the only thing that
   /// says who on the card is a Fishers player. A guest is a name the scorer
   /// typed with an id this browser invented, and their profile does not
@@ -123,6 +126,7 @@ export default function ScorerPage({
           matchId,
           match: next,
           pending: [],
+          log: log.current,
           lastSeq: next.last_seq,
           deviceId: deviceId(),
           updatedAt: Date.now(),
@@ -135,6 +139,7 @@ export default function ScorerPage({
       const kept = await loadOutbox(matchId);
       if (kept) {
         queued.current = kept.pending as Record<string, unknown>[];
+        if (log.current.length === 0) log.current = (kept.log ?? []) as LogEvent[];
         setMatch((cur) => cur ?? (kept.match as MatchResponse));
         setSync(kept.pending.length > 0 ? "offline" : "saved");
         return;
@@ -225,6 +230,29 @@ export default function ScorerPage({
     };
   }, [authed, load, matchId]);
 
+  /// The log this screen's state came from, asking the server only when this
+  /// device does not already hold all of it.
+  const logUpTo = useCallback(async (lastSeq: number): Promise<LogEvent[] | null> => {
+    const waiting = queued.current as LogEvent[];
+    let whole = wholeLog(log.current, waiting, lastSeq);
+    if (!whole) {
+      const sent = await api<LogEvent[]>("GET", `/cricket/matches/${matchId}/events`).catch(() => []);
+      whole = wholeLog(sent, waiting, lastSeq);
+    }
+    if (whole) log.current = whole;
+    return whole;
+  }, [matchId]);
+
+  // Fetched when the scorer picks up the book, not when they first need it:
+  // by then the signal may have gone.
+  const iScore = !!match?.can_score && match.active_scorer_user_id === getStoredUser()?.id;
+  const haveMatch = (match?.last_seq ?? 0) > 0;
+  const seqNow = useRef(0);
+  seqNow.current = match?.last_seq ?? 0;
+  useEffect(() => {
+    if (iScore && haveMatch) logUpTo(seqNow.current);
+  }, [iScore, haveMatch, logUpTo]);
+
   /// Every action is one event appended to the log. The server replays the log,
   /// applies the Laws and hands back the new state — the browser never decides
   /// anything itself, so it cannot disagree with the app.
@@ -276,7 +304,13 @@ export default function ScorerPage({
       let applied: MatchResponse;
       try {
         let state: unknown = match.state;
-        for (const event of events) state = await engineApply(state, event);
+        if (kind.type === "undo_last") {
+          const before = await logUpTo(match.last_seq);
+          if (!before) throw new Error(t("sc.undo_needs_signal"));
+          state = await engineReplay([...before, ...events]);
+        } else {
+          for (const event of events) state = await engineApply(state, event);
+        }
         applied = {
           ...match,
           state: state as MatchResponse["state"],
@@ -292,11 +326,13 @@ export default function ScorerPage({
       // On screen immediately, and on disk before the network is asked for
       // anything: a scorer who loses signal mid-over keeps the over.
       setMatch(applied);
+      log.current = [...log.current, ...(events as LogEvent[])];
       queued.current = [...queued.current, ...events];
       await saveOutbox({
         matchId,
         match: applied,
         pending: queued.current,
+        log: log.current,
         lastSeq: seq,
         deviceId: deviceId(),
         updatedAt: Date.now(),
@@ -306,7 +342,7 @@ export default function ScorerPage({
       setBusy(false);
       await flush();
     },
-    [match, matchId, flush, t]
+    [match, matchId, flush, logUpTo, t]
   );
 
   const claim = async (force: boolean) => {
