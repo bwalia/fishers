@@ -207,41 +207,6 @@ pub async fn require_platform_admin(state: &AppState, user_id: Uuid) -> ApiResul
     Err(ApiError::not_found("no such endpoint"))
 }
 
-#[cfg(test)]
-mod fixture_editor_tests {
-    use super::may_edit_fixture;
-    use fishers_domain::UserRole;
-
-    #[test]
-    fn the_secretary_and_captains_can_edit_any_fixture() {
-        for role in [UserRole::SuperAdmin, UserRole::ClubAdmin, UserRole::TeamCaptain] {
-            assert!(may_edit_fixture(Some(role), false), "{role:?}");
-        }
-    }
-
-    #[test]
-    fn whoever_set_it_up_can_edit_it_whatever_their_role_now() {
-        for role in [UserRole::TeamViceCaptain, UserRole::Member, UserRole::Guest] {
-            assert!(may_edit_fixture(Some(role), true), "{role:?}");
-        }
-    }
-
-    #[test]
-    fn other_players_cannot() {
-        for role in [UserRole::TeamViceCaptain, UserRole::Member, UserRole::Guest] {
-            assert!(!may_edit_fixture(Some(role), false), "{role:?}");
-        }
-    }
-
-    /// Left the club, or was removed: setting the fixture up once is not a
-    /// key to the diary for ever.
-    #[test]
-    fn nobody_outside_the_club_can_even_if_they_set_it_up() {
-        assert!(!may_edit_fixture(None, true));
-        assert!(!may_edit_fixture(None, false));
-    }
-}
-
 /// Who is opening a club's books, and as what.
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 pub struct AccountsAccess {
@@ -281,5 +246,40 @@ pub async fn require_accounts_access(
             "Only the club owner or a treasurer can open the accounts",
         )
         .with_code("accounts_forbidden"))
+    }
+}
+
+#[cfg(test)]
+mod fixture_editor_tests {
+    use super::may_edit_fixture;
+    use fishers_domain::UserRole;
+
+    #[test]
+    fn the_secretary_and_captains_can_edit_any_fixture() {
+        for role in [UserRole::SuperAdmin, UserRole::ClubAdmin, UserRole::TeamCaptain] {
+            assert!(may_edit_fixture(Some(role), false), "{role:?}");
+        }
+    }
+
+    #[test]
+    fn whoever_set_it_up_can_edit_it_whatever_their_role_now() {
+        for role in [UserRole::TeamViceCaptain, UserRole::Member, UserRole::Guest] {
+            assert!(may_edit_fixture(Some(role), true), "{role:?}");
+        }
+    }
+
+    #[test]
+    fn other_players_cannot() {
+        for role in [UserRole::TeamViceCaptain, UserRole::Member, UserRole::Guest] {
+            assert!(!may_edit_fixture(Some(role), false), "{role:?}");
+        }
+    }
+
+    /// Left the club, or was removed: setting the fixture up once is not a
+    /// key to the diary for ever.
+    #[test]
+    fn nobody_outside_the_club_can_even_if_they_set_it_up() {
+        assert!(!may_edit_fixture(None, true));
+        assert!(!may_edit_fixture(None, false));
     }
 }
