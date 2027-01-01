@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { BrandMark } from "@/components/BrandMark";
 import { Icon, type IconName } from "@/components/Icon";
-import { brand } from "@/brand.generated";
+import { brand, look } from "@/brand.generated";
+import { EnglandHome } from "@/components/look/EnglandHome";
 import { siteUrl } from "@/lib/site";
 import { useT } from "@/lib/i18n/provider";
 import type { Key } from "@/lib/i18n/en";
@@ -53,6 +54,7 @@ function appStructuredData() {
 /// Everything named here is a screen that exists in the app.
 export function Landing() {
   const t = useT();
+  if (look === "england") return <EnglandHome structuredData={appStructuredData()} />;
   return (
     <main id="main" className="lp">
       <script

@@ -13,7 +13,8 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { useT } from "@/lib/i18n/provider";
 import type { Key } from "@/lib/i18n/en";
-import { brand } from "@/brand.generated";
+import { brand, look } from "@/brand.generated";
+import { AUDIENCES } from "@/lib/audiences";
 import { isPayLinkPath } from "@/lib/pay-link";
 
 /// `label` is a dictionary key, not words. The bar is built once at module
@@ -88,6 +89,11 @@ export function ShellNav() {
   // sign-in screen; the page itself says what is behind them.
   const landing = pathname === "/" && checked && !user;
 
+  // The England look gives a visitor somewhere to go instead: a page for each
+  // kind of person. Both menus are sent until storage has been read, and the
+  // stylesheet shows one, so neither a visitor nor a member sees it change.
+  const marketing = !!look && !user && (pathname === "/" || pathname === "/guide" || pathname.startsWith("/for/"));
+
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   // The stored copy of /me carries the flag. Hiding the link is courtesy, not
@@ -106,7 +112,7 @@ export function ShellNav() {
   }
 
   return (
-    <header className="topbar">
+    <header className={marketing ? "topbar marketing" : "topbar"}>
       {/* The bar itself is full width so it reads as the edge of the app;
           this inner track keeps its contents on the same grid as the page. */}
       <div className="topbar-inner">
@@ -114,7 +120,16 @@ export function ShellNav() {
         <BrandMark size={40} />
         {brand.name}
       </Link>
-      {!landing && <>
+      {marketing && (
+        <nav className="look-nav" aria-label={t("eng.nav_label")}>
+          {AUDIENCES.map((who) => (
+            <Link key={who} href={`/for/${who}`} aria-current={pathname === `/for/${who}` ? "page" : undefined}>
+              {t(`eng.nav_${who}`)}
+            </Link>
+          ))}
+        </nav>
+      )}
+      {!landing && !(marketing && checked) && <>
       <nav className="nav" aria-label={t("nav.main")}>
         {primary.map((l) => (
           <Link

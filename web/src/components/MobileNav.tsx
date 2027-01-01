@@ -56,7 +56,7 @@ export function MobileNav() {
   // a member and a tab bar would only offer them things to be refused from.
   if (pathname.startsWith("/live/") || pathname.startsWith("/c/") || isPayLinkPath(pathname)) return null;
   // Marketing and auth screens are not the app shell.
-  if (signedOut && (pathname === "/" || pathname === "/login" || pathname === "/register" || pathname === "/welcome" || pathname === "/docs" || pathname === "/privacy")) {
+  if (signedOut && (pathname === "/" || pathname === "/login" || pathname === "/register" || pathname === "/welcome" || pathname === "/docs" || pathname === "/privacy" || pathname === "/guide" || pathname.startsWith("/for/"))) {
     return null;
   }
 
