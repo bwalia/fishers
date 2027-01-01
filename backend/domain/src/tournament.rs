@@ -380,264 +380,6 @@ pub fn qualifiers(standings: &[Standing], per_group: usize) -> Vec<Entrant> {
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use chrono::TimeZone;
-
-    fn entrant(name: &str, seed: Option<i32>) -> Entrant {
-        Entrant {
-            id: Uuid::new_v4(),
-            name: name.into(),
-            seed,
-            group_label: None,
-        }
-    }
-
-    fn field(count: usize) -> Vec<Entrant> {
-        (1..=count)
-            .map(|i| entrant(&format!("Club {i}"), Some(i as i32)))
-            .collect()
-    }
-
-    fn start() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 7, 4, 9, 0, 0).unwrap()
-    }
-
-    #[test]
-    fn round_robin_pairs_everyone_exactly_once() {
-        let ids: Vec<Uuid> = field(6).into_iter().map(|e| e.id).collect();
-        let fixtures = round_robin(&ids, None);
-        assert_eq!(fixtures.len(), 15, "6 entrants play 15 games");
-
-        let mut seen = std::collections::HashSet::new();
-        for fixture in &fixtures {
-            let (a, b) = (fixture.home.unwrap(), fixture.away.unwrap());
-            let key = if a < b { (a, b) } else { (b, a) };
-            assert!(seen.insert(key), "no pairing repeats");
-        }
-        assert_eq!(seen.len(), 15);
-    }
-
-    #[test]
-    fn round_robin_never_plays_a_side_twice_in_a_round() {
-        let ids: Vec<Uuid> = field(8).into_iter().map(|e| e.id).collect();
-        let fixtures = round_robin(&ids, None);
-        for round in 1..=7 {
-            let mut playing = std::collections::HashSet::new();
-            for fixture in fixtures.iter().filter(|f| f.round == round) {
-                for side in [fixture.home, fixture.away].into_iter().flatten() {
-                    assert!(playing.insert(side), "a side appears twice in round {round}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn odd_field_gives_one_bye_per_round() {
-        let ids: Vec<Uuid> = field(5).into_iter().map(|e| e.id).collect();
-        let fixtures = round_robin(&ids, None);
-        for round in 1..=5 {
-            let byes = fixtures
-                .iter()
-                .filter(|f| f.round == round && f.is_bye())
-                .count();
-            assert_eq!(byes, 1, "round {round} has exactly one bye");
-        }
-    }
-
-    #[test]
-    fn groups_are_snake_seeded_and_evenly_sized() {
-        let entrants = field(8);
-        let allocation = allocate_groups(&entrants, 2);
-        assert_eq!(allocation.len(), 8);
-
-        let group_of = |name: &str| {
-            let id = entrants.iter().find(|e| e.name == name).unwrap().id;
-            allocation.iter().find(|(a, _)| *a == id).unwrap().1.clone()
-        };
-        // Seeds 1 and 2 must not share a group.
-        assert_ne!(group_of("Club 1"), group_of("Club 2"));
-        // Snake: seed 1 and seed 4 land together, 2 with 3.
-        assert_eq!(group_of("Club 1"), group_of("Club 4"));
-        assert_eq!(group_of("Club 2"), group_of("Club 3"));
-
-        let mut counts: std::collections::HashMap<String, usize> = Default::default();
-        for (_, group) in &allocation {
-            *counts.entry(group.clone()).or_insert(0) += 1;
-        }
-        assert_eq!(counts.len(), 2);
-        assert!(counts.values().all(|c| *c == 4));
-    }
-
-    #[test]
-    fn knockout_pads_to_a_power_of_two_and_seeds_top_against_bottom() {
-        let entrants = field(6);
-        let bracket = knockout(&entrants);
-        assert_eq!(bracket.len(), 4, "6 entrants become an 8-slot bracket");
-        assert_eq!(bracket.iter().filter(|f| f.is_bye()).count(), 2);
-
-        let top = entrants.iter().find(|e| e.seed == Some(1)).unwrap().id;
-        let first = &bracket[0];
-        assert_eq!(first.home, Some(top), "top seed opens the bracket");
-        assert!(first.is_bye(), "and gets the bye in a 6-side draw");
-    }
-
-    #[test]
-    fn schedule_never_puts_a_side_in_two_places_at_once() {
-        let entrants = field(4);
-        let ids: Vec<Uuid> = entrants.iter().map(|e| e.id).collect();
-        let fixtures = round_robin(&ids, Some("A".into()));
-        let slots = generate_slots(
-            &["Pitch 1".into(), "Pitch 2".into()],
-            start(),
-            60,
-            15,
-            3,
-        );
-
-        let schedule = build_schedule(&fixtures, &slots, Duration::minutes(0));
-        assert!(schedule.unscheduled.is_empty(), "all six games fit");
-
-        for entrant in ids {
-            let mut windows: Vec<(DateTime<Utc>, DateTime<Utc>)> = schedule
-                .scheduled
-                .iter()
-                .filter(|s| s.fixture.home == Some(entrant) || s.fixture.away == Some(entrant))
-                .map(|s| (s.slot.starts_at, s.slot.ends_at))
-                .collect();
-            windows.sort();
-            for pair in windows.windows(2) {
-                assert!(pair[0].1 <= pair[1].0, "overlapping games for one side");
-            }
-        }
-    }
-
-    #[test]
-    fn schedule_respects_a_rest_gap() {
-        let entrants = field(4);
-        let ids: Vec<Uuid> = entrants.iter().map(|e| e.id).collect();
-        let fixtures = round_robin(&ids, None);
-        let slots = generate_slots(&["Pitch 1".into(), "Pitch 2".into()], start(), 60, 0, 6);
-
-        let rest = Duration::minutes(30);
-        let schedule = build_schedule(&fixtures, &slots, rest);
-
-        for entrant in ids {
-            let mut windows: Vec<(DateTime<Utc>, DateTime<Utc>)> = schedule
-                .scheduled
-                .iter()
-                .filter(|s| s.fixture.home == Some(entrant) || s.fixture.away == Some(entrant))
-                .map(|s| (s.slot.starts_at, s.slot.ends_at))
-                .collect();
-            windows.sort();
-            for pair in windows.windows(2) {
-                assert!(
-                    pair[1].0 - pair[0].1 >= rest,
-                    "a side played again without the rest gap"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_grid_too_small_reports_what_did_not_fit() {
-        let ids: Vec<Uuid> = field(6).into_iter().map(|e| e.id).collect();
-        let fixtures = round_robin(&ids, None);
-        let slots = generate_slots(&["Pitch 1".into()], start(), 60, 0, 3);
-
-        let schedule = build_schedule(&fixtures, &slots, Duration::minutes(0));
-        assert_eq!(schedule.scheduled.len(), 3);
-        assert_eq!(schedule.unscheduled.len(), 12, "the rest is reported, not dropped");
-    }
-
-    #[test]
-    fn slot_generation_lays_out_courts_and_times() {
-        let slots = generate_slots(&["Court 1".into(), "Court 2".into()], start(), 45, 15, 3);
-        assert_eq!(slots.len(), 6);
-        assert_eq!(slots[0].starts_at, start());
-        assert_eq!(slots[0].ends_at, start() + Duration::minutes(45));
-        // Third slot is the second round on court 1: 45 + 15 minutes later.
-        assert_eq!(slots[2].starts_at, start() + Duration::minutes(60));
-    }
-
-    fn standing(name: &str, group: &str, points: i64, scored: i64, conceded: i64) -> Standing {
-        Standing {
-            entrant_id: Uuid::new_v4(),
-            name: name.into(),
-            group_label: Some(group.into()),
-            played: 3,
-            won: 0,
-            lost: 0,
-            drawn: 0,
-            no_result: 0,
-            points,
-            scored,
-            conceded,
-        }
-    }
-
-    #[test]
-    fn table_orders_by_points_then_difference() {
-        let mut table = vec![
-            standing("Level on points, worse diff", "A", 4, 100, 90),
-            standing("Top", "A", 6, 100, 50),
-            standing("Level on points, better diff", "A", 4, 100, 60),
-        ];
-        order_standings(&mut table);
-        assert_eq!(table[0].name, "Top");
-        assert_eq!(table[1].name, "Level on points, better diff");
-    }
-
-    #[test]
-    fn qualifiers_put_group_winners_above_runners_up() {
-        let table = vec![
-            standing("A winner", "A", 6, 100, 40),
-            standing("A second", "A", 4, 80, 60),
-            standing("B winner", "B", 6, 90, 50),
-            standing("B second", "B", 2, 60, 80),
-        ];
-        let through = qualifiers(&table, 2);
-        assert_eq!(through.len(), 4);
-        let names: Vec<&str> = through.iter().map(|e| e.name.as_str()).collect();
-        assert!(names[0].contains("winner") && names[1].contains("winner"));
-        assert!(names[2].contains("second") && names[3].contains("second"));
-        assert_eq!(through[0].seed, Some(1));
-    }
-
-    #[test]
-    fn an_entry_moves_only_the_ways_a_club_can_actually_answer() {
-        use super::EntryStatus as E;
-        assert!(E::can_move(E::INVITED, E::ACCEPTED));
-        assert!(E::can_move(E::INVITED, E::DECLINED));
-        assert!(E::can_move(E::ACCEPTED, E::WITHDRAWN));
-        // Asked again after saying no, and this time they can come.
-        assert!(E::can_move(E::DECLINED, E::ACCEPTED));
-        assert!(E::can_move(E::WITHDRAWN, E::ACCEPTED));
-
-        // A side that never answered cannot be recorded as having pulled out,
-        // and one already in the draw cannot be re-invited into limbo.
-        assert!(!E::can_move(E::INVITED, E::WITHDRAWN));
-        assert!(!E::can_move(E::ACCEPTED, E::INVITED));
-        assert!(!E::can_move(E::ACCEPTED, E::DECLINED));
-        assert!(!E::can_move(E::DECLINED, E::WITHDRAWN));
-        // And nothing is a no-op that quietly reports success.
-        assert!(!E::can_move(E::ACCEPTED, E::ACCEPTED));
-        assert!(!E::can_move(E::INVITED, "nonsense"));
-    }
-
-    #[test]
-    fn points_rules_follow_the_sport() {
-        let cricket = PointsRules::default();
-        assert_eq!(cricket.points_for("win"), 2);
-        assert_eq!(cricket.points_for("no_result"), 1);
-
-        let football = PointsRules { win: 3, draw: 1, no_result: 0 };
-        assert_eq!(football.points_for("win"), 3);
-        assert_eq!(football.points_for("loss"), 0);
-    }
-}
-
 // MARK: API shapes
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -897,4 +639,262 @@ pub struct TicketSummary {
     pub headcount: i64,
     pub collected_cents: i64,
     pub outstanding_cents: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    fn entrant(name: &str, seed: Option<i32>) -> Entrant {
+        Entrant {
+            id: Uuid::new_v4(),
+            name: name.into(),
+            seed,
+            group_label: None,
+        }
+    }
+
+    fn field(count: usize) -> Vec<Entrant> {
+        (1..=count)
+            .map(|i| entrant(&format!("Club {i}"), Some(i as i32)))
+            .collect()
+    }
+
+    fn start() -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 7, 4, 9, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn round_robin_pairs_everyone_exactly_once() {
+        let ids: Vec<Uuid> = field(6).into_iter().map(|e| e.id).collect();
+        let fixtures = round_robin(&ids, None);
+        assert_eq!(fixtures.len(), 15, "6 entrants play 15 games");
+
+        let mut seen = std::collections::HashSet::new();
+        for fixture in &fixtures {
+            let (a, b) = (fixture.home.unwrap(), fixture.away.unwrap());
+            let key = if a < b { (a, b) } else { (b, a) };
+            assert!(seen.insert(key), "no pairing repeats");
+        }
+        assert_eq!(seen.len(), 15);
+    }
+
+    #[test]
+    fn round_robin_never_plays_a_side_twice_in_a_round() {
+        let ids: Vec<Uuid> = field(8).into_iter().map(|e| e.id).collect();
+        let fixtures = round_robin(&ids, None);
+        for round in 1..=7 {
+            let mut playing = std::collections::HashSet::new();
+            for fixture in fixtures.iter().filter(|f| f.round == round) {
+                for side in [fixture.home, fixture.away].into_iter().flatten() {
+                    assert!(playing.insert(side), "a side appears twice in round {round}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn odd_field_gives_one_bye_per_round() {
+        let ids: Vec<Uuid> = field(5).into_iter().map(|e| e.id).collect();
+        let fixtures = round_robin(&ids, None);
+        for round in 1..=5 {
+            let byes = fixtures
+                .iter()
+                .filter(|f| f.round == round && f.is_bye())
+                .count();
+            assert_eq!(byes, 1, "round {round} has exactly one bye");
+        }
+    }
+
+    #[test]
+    fn groups_are_snake_seeded_and_evenly_sized() {
+        let entrants = field(8);
+        let allocation = allocate_groups(&entrants, 2);
+        assert_eq!(allocation.len(), 8);
+
+        let group_of = |name: &str| {
+            let id = entrants.iter().find(|e| e.name == name).unwrap().id;
+            allocation.iter().find(|(a, _)| *a == id).unwrap().1.clone()
+        };
+        // Seeds 1 and 2 must not share a group.
+        assert_ne!(group_of("Club 1"), group_of("Club 2"));
+        // Snake: seed 1 and seed 4 land together, 2 with 3.
+        assert_eq!(group_of("Club 1"), group_of("Club 4"));
+        assert_eq!(group_of("Club 2"), group_of("Club 3"));
+
+        let mut counts: std::collections::HashMap<String, usize> = Default::default();
+        for (_, group) in &allocation {
+            *counts.entry(group.clone()).or_insert(0) += 1;
+        }
+        assert_eq!(counts.len(), 2);
+        assert!(counts.values().all(|c| *c == 4));
+    }
+
+    #[test]
+    fn knockout_pads_to_a_power_of_two_and_seeds_top_against_bottom() {
+        let entrants = field(6);
+        let bracket = knockout(&entrants);
+        assert_eq!(bracket.len(), 4, "6 entrants become an 8-slot bracket");
+        assert_eq!(bracket.iter().filter(|f| f.is_bye()).count(), 2);
+
+        let top = entrants.iter().find(|e| e.seed == Some(1)).unwrap().id;
+        let first = &bracket[0];
+        assert_eq!(first.home, Some(top), "top seed opens the bracket");
+        assert!(first.is_bye(), "and gets the bye in a 6-side draw");
+    }
+
+    #[test]
+    fn schedule_never_puts_a_side_in_two_places_at_once() {
+        let entrants = field(4);
+        let ids: Vec<Uuid> = entrants.iter().map(|e| e.id).collect();
+        let fixtures = round_robin(&ids, Some("A".into()));
+        let slots = generate_slots(
+            &["Pitch 1".into(), "Pitch 2".into()],
+            start(),
+            60,
+            15,
+            3,
+        );
+
+        let schedule = build_schedule(&fixtures, &slots, Duration::minutes(0));
+        assert!(schedule.unscheduled.is_empty(), "all six games fit");
+
+        for entrant in ids {
+            let mut windows: Vec<(DateTime<Utc>, DateTime<Utc>)> = schedule
+                .scheduled
+                .iter()
+                .filter(|s| s.fixture.home == Some(entrant) || s.fixture.away == Some(entrant))
+                .map(|s| (s.slot.starts_at, s.slot.ends_at))
+                .collect();
+            windows.sort();
+            for pair in windows.windows(2) {
+                assert!(pair[0].1 <= pair[1].0, "overlapping games for one side");
+            }
+        }
+    }
+
+    #[test]
+    fn schedule_respects_a_rest_gap() {
+        let entrants = field(4);
+        let ids: Vec<Uuid> = entrants.iter().map(|e| e.id).collect();
+        let fixtures = round_robin(&ids, None);
+        let slots = generate_slots(&["Pitch 1".into(), "Pitch 2".into()], start(), 60, 0, 6);
+
+        let rest = Duration::minutes(30);
+        let schedule = build_schedule(&fixtures, &slots, rest);
+
+        for entrant in ids {
+            let mut windows: Vec<(DateTime<Utc>, DateTime<Utc>)> = schedule
+                .scheduled
+                .iter()
+                .filter(|s| s.fixture.home == Some(entrant) || s.fixture.away == Some(entrant))
+                .map(|s| (s.slot.starts_at, s.slot.ends_at))
+                .collect();
+            windows.sort();
+            for pair in windows.windows(2) {
+                assert!(
+                    pair[1].0 - pair[0].1 >= rest,
+                    "a side played again without the rest gap"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_grid_too_small_reports_what_did_not_fit() {
+        let ids: Vec<Uuid> = field(6).into_iter().map(|e| e.id).collect();
+        let fixtures = round_robin(&ids, None);
+        let slots = generate_slots(&["Pitch 1".into()], start(), 60, 0, 3);
+
+        let schedule = build_schedule(&fixtures, &slots, Duration::minutes(0));
+        assert_eq!(schedule.scheduled.len(), 3);
+        assert_eq!(schedule.unscheduled.len(), 12, "the rest is reported, not dropped");
+    }
+
+    #[test]
+    fn slot_generation_lays_out_courts_and_times() {
+        let slots = generate_slots(&["Court 1".into(), "Court 2".into()], start(), 45, 15, 3);
+        assert_eq!(slots.len(), 6);
+        assert_eq!(slots[0].starts_at, start());
+        assert_eq!(slots[0].ends_at, start() + Duration::minutes(45));
+        // Third slot is the second round on court 1: 45 + 15 minutes later.
+        assert_eq!(slots[2].starts_at, start() + Duration::minutes(60));
+    }
+
+    fn standing(name: &str, group: &str, points: i64, scored: i64, conceded: i64) -> Standing {
+        Standing {
+            entrant_id: Uuid::new_v4(),
+            name: name.into(),
+            group_label: Some(group.into()),
+            played: 3,
+            won: 0,
+            lost: 0,
+            drawn: 0,
+            no_result: 0,
+            points,
+            scored,
+            conceded,
+        }
+    }
+
+    #[test]
+    fn table_orders_by_points_then_difference() {
+        let mut table = vec![
+            standing("Level on points, worse diff", "A", 4, 100, 90),
+            standing("Top", "A", 6, 100, 50),
+            standing("Level on points, better diff", "A", 4, 100, 60),
+        ];
+        order_standings(&mut table);
+        assert_eq!(table[0].name, "Top");
+        assert_eq!(table[1].name, "Level on points, better diff");
+    }
+
+    #[test]
+    fn qualifiers_put_group_winners_above_runners_up() {
+        let table = vec![
+            standing("A winner", "A", 6, 100, 40),
+            standing("A second", "A", 4, 80, 60),
+            standing("B winner", "B", 6, 90, 50),
+            standing("B second", "B", 2, 60, 80),
+        ];
+        let through = qualifiers(&table, 2);
+        assert_eq!(through.len(), 4);
+        let names: Vec<&str> = through.iter().map(|e| e.name.as_str()).collect();
+        assert!(names[0].contains("winner") && names[1].contains("winner"));
+        assert!(names[2].contains("second") && names[3].contains("second"));
+        assert_eq!(through[0].seed, Some(1));
+    }
+
+    #[test]
+    fn an_entry_moves_only_the_ways_a_club_can_actually_answer() {
+        use super::EntryStatus as E;
+        assert!(E::can_move(E::INVITED, E::ACCEPTED));
+        assert!(E::can_move(E::INVITED, E::DECLINED));
+        assert!(E::can_move(E::ACCEPTED, E::WITHDRAWN));
+        // Asked again after saying no, and this time they can come.
+        assert!(E::can_move(E::DECLINED, E::ACCEPTED));
+        assert!(E::can_move(E::WITHDRAWN, E::ACCEPTED));
+
+        // A side that never answered cannot be recorded as having pulled out,
+        // and one already in the draw cannot be re-invited into limbo.
+        assert!(!E::can_move(E::INVITED, E::WITHDRAWN));
+        assert!(!E::can_move(E::ACCEPTED, E::INVITED));
+        assert!(!E::can_move(E::ACCEPTED, E::DECLINED));
+        assert!(!E::can_move(E::DECLINED, E::WITHDRAWN));
+        // And nothing is a no-op that quietly reports success.
+        assert!(!E::can_move(E::ACCEPTED, E::ACCEPTED));
+        assert!(!E::can_move(E::INVITED, "nonsense"));
+    }
+
+    #[test]
+    fn points_rules_follow_the_sport() {
+        let cricket = PointsRules::default();
+        assert_eq!(cricket.points_for("win"), 2);
+        assert_eq!(cricket.points_for("no_result"), 1);
+
+        let football = PointsRules { win: 3, draw: 1, no_result: 0 };
+        assert_eq!(football.points_for("win"), 3);
+        assert_eq!(football.points_for("loss"), 0);
+    }
 }
