@@ -65,8 +65,8 @@ internal object WheelSetting {
     private const val PREFS = "fishers.scoring"
     private const val KEY = "cricket_wheel_mode"
 
-    fun read(context: Context): WheelMode =
-        WheelMode.of(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
+    fun read(context: Context, unset: WheelMode): WheelMode =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)?.let(WheelMode::of) ?: unset
 
     fun write(context: Context, mode: WheelMode) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, mode.wire).apply()
@@ -205,6 +205,8 @@ internal fun WheelChart(view: MatchView, inn: InningsView) {
     val line = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
     val pitch = BallColours.extra.copy(alpha = 0.3f)
     val other = MaterialTheme.colorScheme.primary
+    val six = BallColours.six
+    val four = BallColours.four
     val boundaries = shots.count { it.label == "4" || it.label == "6" }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         WordChoice(
@@ -226,8 +228,8 @@ internal fun WheelChart(view: MatchView, inn: InningsView) {
             shots.forEach { ball ->
                 val shot = ball.shot ?: return@forEach
                 val colour = when (ball.label) {
-                    "6" -> BallColours.six
-                    "4" -> BallColours.four
+                    "6" -> six
+                    "4" -> four
                     else -> other
                 }
                 drawLine(colour, centre, pointAt(centre, radius * shot.reach.coerceIn(0.1f, 1f), shot.angle), strokeWidth = 5f, cap = StrokeCap.Round)

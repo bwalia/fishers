@@ -146,4 +146,49 @@ final class OfflineVenueModeTests: XCTestCase {
         match.pendingEventJSON = Data("{}".utf8)
         XCTAssertTrue(match.hasPendingWork)
     }
+
+    /// "3 balls saved on this device" counts balls: not the toss or the team
+    /// sheets, which wait with them, and not one that was taken back.
+    @MainActor
+    func testBallsWaitingCountsOnlyBalls() throws {
+        let container = try ModelContainer(
+            for: LocalCricketMatch.self, LocalScoringEvent.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let store = CricketMatchStore(eventId: UUID(), clubId: UUID())
+        store.replaceContext(container.mainContext)
+        try store.openLocal(homeName: "Lords", awayName: "Hemel", oversLimit: 20)
+        let home = (1...11).map { MatchPlayer(id: UUID(), name: "Home \($0)") }
+        let away = (1...11).map { MatchPlayer(id: UUID(), name: "Away \($0)") }
+        func bowl(_ runs: UInt8) {
+            store.append(.deliveryRecorded(
+                runs: runs, isLegal: true, isBoundaryFour: false, isBoundarySix: false, shortRuns: 0, shot: nil
+            ))
+        }
+        for kind: ScoringEventKind in [
+            .matchPrepared(oversLimit: 20, homeName: "Lords", awayName: "Hemel"),
+            .conditionsProposed(conditions: .standard(overs: 20), by: .home, byName: "Home 1"),
+            .conditionsAgreed(side: .away, captainName: "Away 1"),
+            .tossRecorded(winner: .home, decision: .bat),
+            .xiSelected(side: .home, players: home, captainId: home[0].id, keeperId: home[1].id),
+            .xiSelected(side: .away, players: away, captainId: away[0].id, keeperId: away[1].id),
+            .inningsStarted(
+                inningsIndex: 0, batting: .home,
+                strikerId: home[0].id, nonStrikerId: home[1].id, bowlerId: away[0].id
+            ),
+        ] { store.append(kind) }
+        XCTAssertNil(store.lastError)
+        XCTAssertEqual(store.ballsWaiting, 0)
+
+        bowl(1); bowl(2)
+        XCTAssertEqual(store.ballsWaiting, 2)
+        store.append(.undoLast)
+        XCTAssertEqual(store.ballsWaiting, 1)
+
+        store.markSynced(clientIds: Set(store.pendingEvents().map(\.clientEventId)), remoteState: nil)
+        XCTAssertEqual(store.ballsWaiting, 0)
+        bowl(4)
+        XCTAssertEqual(store.ballsWaiting, 1)
+        withExtendedLifetime(container) {}
+    }
 }

@@ -6315,4 +6315,19 @@ export const pa: Dict = {
   "eng.leave_scoring": "ਸਕੋਰਿੰਗ ਛੱਡਣੀ ਹੈ? ਹੁਣ ਤੱਕ ਦੀ ਹਰ ਗੇਂਦ ਸੇਵ ਹੈ।",
   // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
 
+  // MARK: Gully Cricket England: the scoring screen on a phone
+  "eng.leave": "ਸਕੋਰਿੰਗ ਛੱਡੋ",
+  "eng.no_signal": "ਸਿਗਨਲ ਨਹੀਂ। ਸਕੋਰਿੰਗ ਜਾਰੀ ਰੱਖੋ।",
+  "eng.no_signal_balls.one": "ਸਿਗਨਲ ਨਹੀਂ। ਸਕੋਰਿੰਗ ਜਾਰੀ ਰੱਖੋ। {n} ਗੇਂਦ ਇਸ ਡਿਵਾਈਸ 'ਤੇ ਸੇਵ ਹੈ।",
+  "eng.no_signal_balls.other": "ਸਿਗਨਲ ਨਹੀਂ। ਸਕੋਰਿੰਗ ਜਾਰੀ ਰੱਖੋ। {n} ਗੇਂਦਾਂ ਇਸ ਡਿਵਾਈਸ 'ਤੇ ਸੇਵ ਹਨ।",
+  "eng.runs_from.one": "{n} ਗੇਂਦ ਵਿੱਚ {runs}",
+  "eng.runs_from.other": "{n} ਗੇਂਦਾਂ ਵਿੱਚ {runs}",
+  "eng.overs_of": "{total} ਵਿੱਚੋਂ {n} ਓਵਰ",
+  "eng.target": "ਟੀਚਾ {n}",
+  "eng.striker_aria": "{name}, ਸਟਰਾਈਕ 'ਤੇ, {balls} ਵਿੱਚੋਂ {runs}",
+  "eng.batter_aria": "{name}, {balls} ਵਿੱਚੋਂ {runs}",
+
+  // MARK: Gully Cricket England: home on a phone
+  "eng.open_match": "ਮੈਚ ਖੋਲ੍ਹੋ",
+
 };

@@ -37,9 +37,18 @@ struct FishersApp: App {
         FishersTheme.applyNavigationChrome()
     }
 
+    @ViewBuilder
+    private var root: some View {
+        #if DEBUG
+        if ScoringPadForTests.isAsked { ScoringPadForTests() } else { RootView() }
+        #else
+        RootView()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView()
+            root
                 .environmentObject(session)
                 .environmentObject(clubContext)
                 .environmentObject(language)

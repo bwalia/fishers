@@ -57,6 +57,8 @@ internal fun ScorerSheets(
     view: MatchView,
     model: LiveScorerViewModel,
     onClose: () -> Unit,
+    /** Which extra the sheet opens on. */
+    extra: String = "wide",
 ) {
     sheet ?: return
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -71,7 +73,7 @@ internal fun ScorerSheets(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             when (sheet) {
-                ScorerSheet.Extras -> ExtrasSheet(model, onClose)
+                ScorerSheet.Extras -> ExtrasSheet(model, extra, onClose)
                 ScorerSheet.Wicket -> WicketSheet(view, model, onClose)
                 ScorerSheet.Bowler -> BowlerSheet(view, model, onClose)
                 ScorerSheet.Innings -> InningsSheet(view, model, onClose)
@@ -105,7 +107,7 @@ private fun Commit(label: String, refusal: String?, danger: Boolean = false, onC
         onClick = onClick,
         enabled = refusal == null,
         colors = if (danger) {
-            ButtonDefaults.buttonColors(containerColor = BallColours.wicket, contentColor = Color.White)
+            ButtonDefaults.buttonColors(containerColor = BallColours.wicket, contentColor = BallColours.onWicket)
         } else {
             ButtonDefaults.buttonColors()
         },
@@ -121,9 +123,9 @@ private fun Commit(label: String, refusal: String?, danger: Boolean = false, onC
  * to do the arithmetic.
  */
 @Composable
-private fun ExtrasSheet(model: LiveScorerViewModel, onClose: () -> Unit) {
-    var kind by remember { mutableStateOf("wide") }
-    var runs by remember { mutableIntStateOf(0) }
+private fun ExtrasSheet(model: LiveScorerViewModel, start: String, onClose: () -> Unit) {
+    var kind by remember { mutableStateOf(start) }
+    var runs by remember { mutableIntStateOf(if (start == "bye" || start == "leg_bye") 1 else 0) }
     var boundary by remember { mutableStateOf(false) }
     var offTheBat by remember { mutableStateOf(true) }
 
@@ -429,7 +431,7 @@ private fun EndInningsSheet(view: MatchView, model: LiveScorerViewModel, onClose
     Hint(t("sc.declarations_and_rain"))
     Button(
         onClick = { if (model.endInnings()) onClose() },
-        colors = ButtonDefaults.buttonColors(containerColor = BallColours.wicket, contentColor = Color.White),
+        colors = ButtonDefaults.buttonColors(containerColor = BallColours.wicket, contentColor = BallColours.onWicket),
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
     ) { Text(t("sc.end_innings")) }
     // Only a declaration game has these, and only there do they mean anything.

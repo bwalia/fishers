@@ -176,6 +176,20 @@ final class CricketMatchStore: ObservableObject {
 
     func pendingEvents() -> [ScoringEvent] { localMatch?.pendingEvents ?? [] }
 
+    /// Of what has not gone up, the balls: a match set up with no signal has its
+    /// toss and team sheets waiting too, and nobody counts those.
+    var ballsWaiting: Int {
+        var log: [Bool] = []
+        for event in pendingEvents() {
+            switch event.kind {
+            case .deliveryRecorded, .extrasRecorded, .wicketRecorded: log.append(true)
+            case .undoLast: _ = log.popLast()
+            default: log.append(false)
+            }
+        }
+        return log.filter { $0 }.count
+    }
+
     var needsRemoteCreate: Bool { localMatch?.needsRemoteCreate ?? false }
 
     func markSynced(clientIds: Set<UUID>, remoteState: MatchState?) {
