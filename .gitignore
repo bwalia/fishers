@@ -59,6 +59,7 @@ ios/.xcodegen-stamp
 # in the repo drifts from the source it came from, and the brand is the source.
 web/src/brand.generated.ts
 web/src/app/brand.generated.css
+web/public/fonts/
 web/public/icon-192.png
 web/public/mark.svg
 web/public/badge.png

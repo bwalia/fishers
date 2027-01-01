@@ -1,0 +1,88 @@
+# The 2027 England look, approved 1 January 2027. Not out yet: only a build with
+# BRAND_THEME=england gets it.
+#
+# When it goes live, move these values into brands/gullycricket.yaml and delete
+# this file.
+
+# The names come from the shared token list, so "primary" is Pavilion on light
+# and Brass on dark. Brass is only 1.8:1 on Flannel: never text, icons or button
+# edges on a light page.
+source:
+  primary: "#d9b25f"      # Brass: the main button on dark
+  primaryPale: "#dce5df"  # Pavilion, thinned
+  surface: "#faf5e9"      # Flannel
+  accent: "#d9b25f"       # Brass
+
+ramp:
+  primary400: "#d9b25f"   # Brass, dark pages only
+  primary500: "#1d5a43"
+  primary600: "#12402f"   # Pavilion
+  primary700: "#0e3325"
+  primary800: "#0a271c"
+  primary900: "#071c14"
+  # Brass darkened until it carries text, the way every ramp here is.
+  accent400: "#d9b25f"
+  accent500: "#b08a3a"
+  accent600: "#8a6a22"
+  accent700: "#6f5317"
+  ink900: "#16211c"       # Ink
+  ink700: "#2c3832"
+  ink500: "#414c45"
+
+light:
+  surface2: "#f3eddd"
+  surface3: "#e9e1cc"
+  fgSubtle: "#566159"     # Roller
+  border: "#d8d0bb"
+  borderStrong: "#bdb39a"
+  primaryTint: "#eaf0eb"
+  accentPale: "#f6ecd2"
+  alert: "#9b1c31"        # Cherry: wickets, live, errors
+  alertPale: "#f6e1e3"
+
+dark:
+  bg: "#0e1b16"           # Night
+  surface: "#182a23"      # Night surface
+  surface2: "#1f332b"
+  surface3: "#2a4238"
+  fg: "#faf5e9"           # Flannel
+  fgMuted: "#d3d9d2"
+  fgSubtle: "#a9b5ad"     # Night quiet
+  border: "#2e463c"
+  borderStrong: "#4a6559"
+  onPrimary: "#16211c"    # Ink on Brass
+  raised: "#1f332b"
+  accentPale: "#33290f"
+  alert: "#f08a98"        # Rose
+  onAlert: "#0e1b16"
+
+# Corner sizes in pixels.
+shape:
+  card: 4
+  control: 4
+  button: 6
+
+# Libre Caslon, SIL Open Font License, hosted by us. Licences are beside the
+# files. Headings only: scores and labels stay in Barlow Condensed.
+type:
+  heading: Libre Caslon Text
+  headingLarge: Libre Caslon Display
+  faces:
+    - family: Libre Caslon Display
+      weight: "400"
+      file: brands/gullycricket/england/fonts/libre-caslon-display-400-latin-ext.woff2
+      range: "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF"
+    - family: Libre Caslon Display
+      weight: "400"
+      file: brands/gullycricket/england/fonts/libre-caslon-display-400-latin.woff2
+      range: "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+    - family: Libre Caslon Text
+      weight: "700"
+      file: brands/gullycricket/england/fonts/libre-caslon-text-700-latin-ext.woff2
+      range: "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF"
+    - family: Libre Caslon Text
+      weight: "700"
+      file: brands/gullycricket/england/fonts/libre-caslon-text-700-latin.woff2
+      range: "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+
+artwork: brands/gullycricket/england

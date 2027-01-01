@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { artworkDir } from "../brand.mjs";
 
 /**
  * What the Next.js build needs.
@@ -36,27 +37,33 @@ function markAsset(repoRoot, brand) {
   // other sizes are rendered FROM, and shipping it to a browser that draws it
   // at 32px costs most of a megabyte.
   for (const name of ["mark.svg", "mark-192.png"]) {
-    if (existsSync(join(repoRoot, "brands", brand.id, name))) return name;
+    if (existsSync(join(repoRoot, artworkDir(brand), name))) return name;
   }
   return null;
 }
 
 export function webAssets(brand, repoRoot, outDir) {
-  const from = join(repoRoot, "brands", brand.id);
+  const from = join(repoRoot, artworkDir(brand));
   const to = outDir ? join(outDir, "public") : join(repoRoot, "web", "public");
   const mark = markAsset(repoRoot, brand);
   const wanted = [...ASSETS, ...(mark ? [mark] : [])];
   const missing = [...ASSETS.filter((name) => !existsSync(join(from, name))), ...(mark ? [] : ["mark.svg or mark.png"])];
   if (missing.length) {
     throw new Error(
-      `${brand.name} has no ${missing.join(", ")}. Put them in brands/${brand.id}/ — ` +
+      `${brand.name} has no ${missing.join(", ")}. Put them in ${artworkDir(brand)}/ — ` +
         `a build cannot fall back to another brand's mark.`,
     );
   }
-  return wanted.map((name) => ({
-    path: join(to, name),
-    contents: readFileSync(join(from, name)),
-  }));
+  return [
+    ...wanted.map((name) => ({
+      path: join(to, name),
+      contents: readFileSync(join(from, name)),
+    })),
+    ...(brand.type?.faces ?? []).map(({ file }) => ({
+      path: join(to, "fonts", basename(file)),
+      contents: readFileSync(join(repoRoot, file)),
+    })),
+  ];
 }
 
 export function webFiles(brand, repoRoot, outDir) {
@@ -64,7 +71,7 @@ export function webFiles(brand, repoRoot, outDir) {
   // because there the tool lives outside the app and would otherwise resolve
   // a repo root that does not contain it.
   const web = outDir ?? join(repoRoot, "web");
-  const from = join(repoRoot, "brands", brand.id);
+  const from = join(repoRoot, artworkDir(brand));
   return [
     {
       path: join(web, "src", "app", "brand.generated.css"),
@@ -147,7 +154,69 @@ function css(brand) {
   --brand-dark-raised: ${dark.raised};
   --brand-dark-accent-pale: ${dark.accentPale};
 }
-`;
+${themeCss(brand)}`;
+}
+
+/**
+ * The parts of the look only some brands set.
+ *
+ * globals.css reads each of these with a fallback, and the fallback is what
+ * every brand had before they existed. So a brand that sets none writes
+ * nothing here and looks the same to the pixel.
+ */
+function themeCss({ light, dark, ramp, shape, type }) {
+  const vars = [
+    ...(light
+      ? [
+          ["surface-2", light.surface2],
+          ["surface-3", light.surface3],
+          ["fg-subtle", light.fgSubtle],
+          ["border", light.border],
+          ["border-strong", light.borderStrong],
+          ["primary-tint", light.primaryTint],
+          ["accent-pale", light.accentPale],
+          ["alert", light.alert],
+          ["alert-pale", light.alertPale],
+          ["banner", ramp.primary600],
+          ["dark-alert", dark.alert],
+          ["dark-on-alert", dark.onAlert],
+        ]
+      : []),
+    ...(shape
+      ? [
+          ["radius", `${shape.card}px`],
+          ["radius-sm", `${shape.control}px`],
+          ["radius-pill", `${shape.button}px`],
+        ]
+      : []),
+    ...(type
+      ? [
+          ["font-heading", `"${type.heading}", Georgia, serif`],
+          ["font-heading-large", `"${type.headingLarge}", Georgia, serif`],
+          ["heading-weight", "700"],
+          ["heading-large-weight", "400"],
+          // The large face has one weight; do not let a browser fake a bold.
+          ["heading-synthesis", "none"],
+        ]
+      : []),
+  ];
+  if (!vars.length) return "";
+  const faces = (type?.faces ?? []).map(
+    (f) => `
+@font-face {
+  font-family: "${f.family}";
+  font-weight: ${f.weight};
+  font-display: swap;
+  src: url("/fonts/${basename(f.file)}") format("woff2");
+  unicode-range: ${f.range};
+}
+`,
+  );
+  return `
+:root {
+${vars.map(([k, v]) => `  --brand-${k}: ${v};`).join("\n")}
+}
+${faces.join("")}`;
 }
 
 function typescript(brand, mark) {

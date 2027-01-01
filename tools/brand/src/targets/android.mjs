@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { artworkDir } from "../brand.mjs";
 
 /**
  * What the Android build needs.
@@ -39,12 +40,12 @@ const DENSITIES = [
 ];
 
 function launcher(brand, repoRoot, res) {
-  const from = join(repoRoot, "brands", brand.id);
+  const from = join(repoRoot, artworkDir(brand));
   const missing = DENSITIES.map(([n]) => n).filter((n) => !existsSync(join(from, n)));
   if (missing.length) {
     throw new Error(
       `${brand.name} has no ${missing.join(", ")}. Run \`npm --prefix tools/brand run icons\` ` +
-        `to render them from brands/${brand.id}/icon.svg — a build cannot fall ` +
+        `to render them from ${artworkDir(brand)}/icon.svg — a build cannot fall ` +
         `back to another brand's mark.`,
     );
   }

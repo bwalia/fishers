@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkContrast, listBrands, loadBrand, BrandError } from "../src/brand.mjs";
+import { checkContrast, listBrands, listThemes, loadBrand, BrandError } from "../src/brand.mjs";
 import { validate } from "../src/schema.mjs";
 import { parse as parseYaml } from "yaml";
 import { webAssets, webFiles } from "../src/targets/web.mjs";
@@ -755,6 +755,63 @@ test("the chrome colours reach the typescript", () => {
   const [, ts] = webFiles(gully, "/tmp/x");
   assert.match(ts.contents, /"themeLight": "#fdf7f2"/);
   assert.match(ts.contents, /"themeDark": "#1a1210"/);
+});
+
+// ---- themes: a new look behind a flag ----
+
+const cssOf = (brand) =>
+  String(webFiles(brand, repoRoot).find((f) => f.path.endsWith("brand.generated.css")).contents);
+
+test("without a theme nothing of the new look is written, for any brand", () => {
+  for (const id of listBrands(repoRoot)) {
+    const css = cssOf(loadBrand(repoRoot, id));
+    assert.ok(!css.includes("@font-face"), `${id} hosts a font it never had`);
+    assert.ok(!/--brand-(?!dark-)/.test(css), `${id} overrides a shared value`);
+    assert.ok(!css.includes("--brand-dark-alert"), `${id} overrides the shared red`);
+  }
+});
+
+test("a brand without the theme is built exactly as it was", () => {
+  assert.deepEqual(loadBrand(repoRoot, "fishers", "england"), loadBrand(repoRoot, "fishers"));
+});
+
+test("every theme is readable, and keeps the brand's identity", () => {
+  for (const id of listBrands(repoRoot)) {
+    for (const theme of listThemes(repoRoot, id)) {
+      const plain = loadBrand(repoRoot, id);
+      const themed = loadBrand(repoRoot, id, theme);
+      assert.deepEqual(checkContrast(themed).failed, [], `${id}/${theme} has unreadable text`);
+      for (const key of ["id", "name", "domain", "rings", "mobile", "support", "stores"]) {
+        assert.deepEqual(themed[key], plain[key], `${id}/${theme} moved ${key}`);
+      }
+    }
+  }
+});
+
+test("the england theme reaches the stylesheet, and every font it names is shipped", () => {
+  const brand = loadBrand(repoRoot, "gullycricket", "england");
+  const css = cssOf(brand);
+  assert.match(css, /--sage-600: #12402f;/);
+  assert.match(css, /--brand-alert: #9b1c31;/);
+  assert.match(css, /--brand-radius-pill: 6px;/);
+  const shipped = webAssets(brand, repoRoot).map((f) => f.path);
+  const named = [...css.matchAll(/url\("(\/fonts\/[^"]+)"\)/g)].map((m) => m[1]);
+  assert.equal(named.length, brand.type.faces.length);
+  for (const url of named) {
+    assert.ok(shipped.some((p) => p.endsWith(`public${url}`)), `${url} is not shipped`);
+  }
+});
+
+test("a theme nobody has is refused rather than ignored", () => {
+  assert.throws(() => loadBrand(repoRoot, "gullycricket", "englnd"), /No theme called "englnd".*england/s);
+});
+
+test("a theme cannot change who the brand is", () => {
+  withBrands({ "test-brand.yaml": READABLE }, (root) => {
+    mkdirSync(join(root, "brands", "test-brand"));
+    writeFileSync(join(root, "brands", "test-brand", "theme-new.yaml"), "domain: elsewhere.test\n");
+    assert.throws(() => loadBrand(root, "test-brand", "new"), /sets domain.*only the look/s);
+  });
 });
 
 // ---- the edge vhost specs ----
