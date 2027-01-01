@@ -26,6 +26,9 @@ export type OutboxEntry = {
   match: unknown;
   /// Events the server has not acknowledged, oldest first.
   pending: unknown[];
+  /// Every event so far, for taking a ball back with no signal. Missing on
+  /// anything kept before this was.
+  log?: unknown[];
   /// The last seq the engine has applied, so a queued ball numbers itself
   /// correctly without asking the server.
   lastSeq: number;

@@ -31,10 +31,20 @@ export function engine(): Promise<EngineModule> {
   return loading;
 }
 
+/// The engine throws plain strings, which the screen's error reader takes for
+/// "no reason given". Hand the reason on as an error that has one.
+function inItsOwnWords<R>(run: () => R): R {
+  try {
+    return run();
+  } catch (err) {
+    throw typeof err === "string" ? new Error(err.replace(/^refused: /, "")) : err;
+  }
+}
+
 /// Rebuild a match from its whole log.
 export async function replay(events: unknown[]): Promise<unknown> {
   const e = await engine();
-  return JSON.parse(e.replay_match(JSON.stringify(events)));
+  return inItsOwnWords(() => JSON.parse(e.replay_match(JSON.stringify(events))));
 }
 
 /// Apply one event and hand back the new state.
@@ -44,7 +54,7 @@ export async function replay(events: unknown[]): Promise<unknown> {
 /// out when the network returns.
 export async function apply(state: unknown, event: unknown): Promise<unknown> {
   const e = await engine();
-  return JSON.parse(e.apply_event(JSON.stringify(state), JSON.stringify(event)));
+  return inItsOwnWords(() => JSON.parse(e.apply_event(JSON.stringify(state), JSON.stringify(event))));
 }
 
 /// Whether the engine would accept this, without keeping the result.
