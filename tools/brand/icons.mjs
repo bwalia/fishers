@@ -65,6 +65,11 @@ const SIZES = [
   ["icon", 96, "icon-96.png"],
   ["icon", 72, "icon-72.png"],
   ["icon", 48, "icon-48.png"],
+  // Only for a brand that has drawn them: an iPhone's dark and tinted home
+  // screens, and the mark alone for Android to cut and theme as it likes.
+  ["icon-dark", 1024, "icon-dark-1024.png", { opaque: true, optional: true }],
+  ["icon-tinted", 1024, "icon-tinted-1024.png", { opaque: true, optional: true }],
+  ["launcher", 432, "launcher-432.png", { optional: true }],
 ];
 
 async function main() {
@@ -98,7 +103,8 @@ async function main() {
     }
 
     mkdirSync(dir, { recursive: true });
-    for (const [source, size, name, { opaque = false } = {}] of SIZES) {
+    for (const [source, size, name, { opaque = false, optional = false } = {}] of SIZES) {
+      if (optional && !(sources[source] = sourceFile(dir, source))) continue;
       // density, not the default 72dpi: sharp rasterises the SVG at that
       // density and *then* resizes, so a 1024px icon off a 48pt viewBox comes
       // out of a 72dpi render upscaled and soft.

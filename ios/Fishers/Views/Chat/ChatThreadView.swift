@@ -52,7 +52,7 @@ struct ChatThreadView: View {
             if let error = store.errorMessage {
                 Text(error)
                     .font(.footnote)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(FishersTheme.onPitch)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(FishersTheme.unavailable)
@@ -268,7 +268,7 @@ private struct ProposalCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(t("sc.apply"), action: onApply)
-                    .buttonStyle(.borderedProminent)
+                    .filledButton()
                     .controlSize(.small)
                 Button(t("rest.dismiss"), action: onDismiss)
                     .buttonStyle(.bordered)

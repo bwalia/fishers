@@ -141,7 +141,7 @@ struct ListingDetailView: View {
                     Text(listing.product.isSold ? tr("Already gone") : reserving ? tr("Reserving…") : tr("Reserve it"))
                         .frame(maxWidth: .infinity, minHeight: 28)
                 }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .controlSize(.large)
                 .disabled(reserving || listing.product.isSold)
 
@@ -173,7 +173,7 @@ struct ListingDetailView: View {
                     .overlay(
                         Text(String((listing.sellerName ?? listing.clubName).prefix(1)).uppercased())
                             .font(.headline)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(FishersTheme.onPitch)
                     )
                 VStack(alignment: .leading, spacing: 1) {
                     Text(t("sh.sold_by")).font(.caption).foregroundStyle(.secondary)

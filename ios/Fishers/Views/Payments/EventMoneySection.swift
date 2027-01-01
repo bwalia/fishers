@@ -176,7 +176,7 @@ struct EventMoneySection: View {
                     .font(FishersTheme.headline)
                     .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
             }
-            .buttonStyle(.borderedProminent)
+            .filledButton()
             .tint(FishersTheme.pitch)
         }
     }
@@ -290,7 +290,7 @@ struct EventMoneySection: View {
                         .font(FishersTheme.headline)
                         .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                 }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .tint(FishersTheme.pitch)
             } else if mine.state == .waiting {
                 Text(tr("Waiting for the club to confirm"))

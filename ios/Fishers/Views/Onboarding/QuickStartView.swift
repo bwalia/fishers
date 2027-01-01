@@ -85,7 +85,7 @@ struct QuickStartView: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .filledButton()
                     .controlSize(.large)
                     .disabled(saving || sports.isEmpty)
 

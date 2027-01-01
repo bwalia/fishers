@@ -75,7 +75,7 @@ struct VerifyContactView: View {
                     }
                     .frame(minWidth: 88, minHeight: FishersTheme.minTap)
                 }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .disabled(code.count != 6 || busy)
             }
 

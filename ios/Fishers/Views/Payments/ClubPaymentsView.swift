@@ -161,7 +161,7 @@ struct ClubPaymentsView: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                 }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .tint(FishersTheme.pitch)
             }
             .padding(.vertical, 4)
@@ -306,7 +306,7 @@ struct ClubPaymentsView: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                 }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .tint(FishersTheme.available)
             }
             ForEach(overview.toCheck) { payment in
@@ -352,7 +352,7 @@ struct ClubPaymentsView: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
                         .background(FishersTheme.maybe, in: Capsule())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(FishersTheme.onPitch)
                         .accessibilityLabel(tr("{n} to check", vars: ["n": overview.toCheck.count]))
                 }
             }
@@ -374,7 +374,7 @@ struct ClubPaymentsView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
         }
-        .buttonStyle(.borderedProminent)
+        .filledButton()
         .tint(FishersTheme.available)
         Button {
             rejecting = payment

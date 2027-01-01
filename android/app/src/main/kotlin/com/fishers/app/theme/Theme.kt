@@ -10,6 +10,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -27,27 +28,12 @@ import com.fishers.app.R
  * does, checked by the same tool. Nothing here picks a colour, which is why a
  * brand is a flavour rather than a fork.
  *
- * Only the danger colour is fixed. A red that varies by brand is a red
- * somebody misses.
+ * The reds are shared by every brand that does not set its own, and a brand
+ * that does has to pass the same contrast check.
  */
-private val Danger = Color(0xFFB3261E)
-private val DangerDark = Color(0xFFF2B8B5)
 private val DangerContainer = Color(0xFFF9DEDC)
 private val DangerContainerDark = Color(0xFF8C1D18)
 private val OnDangerContainer = Color(0xFF410E0B)
-
-/**
- * The light neutrals, the same literals `web/src/app/globals.css` keeps in
- * `:root` — `--surface-2`, `--surface-3`, `--border`, `--border-strong`. They
- * are shared across brands there rather than generated, so they are shared
- * here too; a phone and a laptop showing the same club should not disagree
- * about what a card edge looks like. Dark has no equivalent list because the
- * brand file carries twelve dark tokens of its own.
- */
-private val Surface2 = Color(0xFFF1EFE6)
-private val Surface3 = Color(0xFFE6E6DA)
-private val BorderLight = Color(0xFFE0DED1)
-private val BorderStrongLight = Color(0xFFC9C8B8)
 
 /**
  * Every colour Material 3 draws with, not the eight it was given.
@@ -69,6 +55,13 @@ private fun brandScheme(dark: Boolean): ColorScheme {
     val pale = colorResource(R.color.brand_source_primary_pale)
     val ink = colorResource(R.color.brand_ink_900)
     val inkMuted = colorResource(R.color.brand_ink_500)
+
+    val danger = colorResource(R.color.brand_alert)
+    val dangerDark = colorResource(R.color.brand_dark_alert)
+    val dangerPale = colorResource(R.color.brand_alert_pale)
+    val surface2 = colorResource(R.color.brand_light_surface_2)
+    val borderLight = colorResource(R.color.brand_light_border)
+    val borderStrongLight = colorResource(R.color.brand_light_border_strong)
 
     return if (dark) {
         val bg = colorResource(R.color.brand_dark_bg)
@@ -110,7 +103,7 @@ private fun brandScheme(dark: Boolean): ColorScheme {
             inverseSurface = fg,
             inverseOnSurface = bg,
             inversePrimary = primary,
-            error = DangerDark,
+            error = dangerDark,
             onError = bg,
             errorContainer = DangerContainerDark,
             onErrorContainer = DangerContainer,
@@ -135,7 +128,7 @@ private fun brandScheme(dark: Boolean): ColorScheme {
             onBackground = ink,
             surface = surface,
             onSurface = ink,
-            surfaceVariant = Surface2,
+            surfaceVariant = surface2,
             onSurfaceVariant = inkMuted,
             // All five white, which is not Material's tonal ladder but is what
             // the web does: `.panel` is `--surface: #ffffff` on a `--bg: cream`
@@ -149,15 +142,15 @@ private fun brandScheme(dark: Boolean): ColorScheme {
             surfaceContainerHigh = Color.White,
             surfaceContainerHighest = Color.White,
             surfaceBright = Color.White,
-            surfaceDim = Surface2,
-            outline = BorderLight,
-            outlineVariant = BorderStrongLight,
+            surfaceDim = surface2,
+            outline = borderLight,
+            outlineVariant = borderStrongLight,
             inverseSurface = ink,
             inverseOnSurface = surface,
             inversePrimary = colorResource(R.color.brand_primary_400),
-            error = Danger,
+            error = danger,
             onError = Color.White,
-            errorContainer = DangerContainer,
+            errorContainer = dangerPale,
             onErrorContainer = OnDangerContainer,
         )
     }
@@ -191,5 +184,8 @@ fun FishersTheme(
         }
     }
 
-    MaterialTheme(colorScheme = scheme, content = content)
+    val look = brandLook(darkTheme)
+    CompositionLocalProvider(LocalLook provides look) {
+        MaterialTheme(colorScheme = scheme, typography = look.typography, shapes = look.shapes, content = content)
+    }
 }

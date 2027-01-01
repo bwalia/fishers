@@ -394,7 +394,7 @@ struct FriendsPaySheet: View {
         }
         .tint(FishersTheme.pitch)
         if prominent {
-            button.buttonStyle(.borderedProminent)
+            button.filledButton()
         } else {
             button.buttonStyle(.bordered)
         }
@@ -533,7 +533,7 @@ struct PayForEveryoneView: View {
                     .font(.title3.weight(.bold))
                     .frame(maxWidth: .infinity, minHeight: 56)
                 }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .tint(FishersTheme.pitch)
                 Button {
                     Task { await pay("cash") }

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { artworkDir } from "../brand.mjs";
 
 /**
@@ -30,8 +30,22 @@ export function iosFiles(brand, repoRoot, outDir) {
       path: join(assets, "AccentColor.colorset", "Contents.json"),
       contents: accentColorSet(brand),
     },
+    {
+      path: join(assets, "LaunchBackground.colorset", "Contents.json"),
+      contents: launchColorSet(brand),
+    },
     ...artwork(brand, repoRoot, assets),
+    ...Object.values(brand.type?.app ?? {}).map(({ file }) => ({
+      path: join(dir, "Fonts", basename(file)),
+      contents: readFileSync(join(repoRoot, file)),
+    })),
   ];
+}
+
+/** What a brand with no look of its own leaves behind when it follows one that
+ *  has: its fonts would be packed into an app that never draws them. */
+export function iosStale(repoRoot, outDir) {
+  return [join(outDir ?? join(repoRoot, "ios", "Fishers", "Brand", "Generated"), "Fonts")];
 }
 
 /**
@@ -59,14 +73,27 @@ function artwork(brand, repoRoot, assets) {
         `cannot fall back to another brand's mark.`,
     );
   }
+  // The dark and tinted home screens, for a brand that has drawn them. iOS
+  // makes its own from the plain icon otherwise.
+  const looks = APPEARANCES.filter(([, source]) => existsSync(join(from, source)));
   return ARTWORK.flatMap(([source, set, name]) => [
     { path: join(assets, set, name), contents: readFileSync(join(from, source)) },
-    { path: join(assets, set, "Contents.json"), contents: imageSet(name, set) },
-  ]);
+    { path: join(assets, set, "Contents.json"), contents: imageSet(name, set, looks) },
+  ]).concat(
+    looks.map(([value, source]) => ({
+      path: join(assets, "AppIcon.appiconset", `icon-${value}.png`),
+      contents: readFileSync(join(from, source)),
+    })),
+  );
 }
 
+const APPEARANCES = [
+  ["dark", "icon-dark-1024.png"],
+  ["tinted", "icon-tinted-1024.png"],
+];
+
 /** A single-scale set: one PNG, sized for the largest thing that draws it. */
-function imageSet(name, set) {
+function imageSet(name, set, looks) {
   const icon = set.startsWith("AppIcon");
   return JSON.stringify(
     {
@@ -74,7 +101,15 @@ function imageSet(name, set) {
         icon
           ? { filename: name, idiom: "universal", platform: "ios", size: "1024x1024" }
           : { filename: name, idiom: "universal", scale: "1x" },
-        ...(icon ? [] : [{ idiom: "universal", scale: "2x" }, { idiom: "universal", scale: "3x" }]),
+        ...(icon
+          ? looks.map(([value]) => ({
+              appearances: [{ appearance: "luminosity", value }],
+              filename: `icon-${value}.png`,
+              idiom: "universal",
+              platform: "ios",
+              size: "1024x1024",
+            }))
+          : [{ idiom: "universal", scale: "2x" }, { idiom: "universal", scale: "3x" }]),
       ],
       info: { author: "tools/brand", version: 1 },
     },
@@ -116,7 +151,7 @@ function accentColorSet(brand) {
     {
       colors: [
         colourEntry(brand.ramp.primary600, false),
-        colourEntry(brand.source.primaryPale, true),
+        colourEntry(brand.look ? brand.ramp.primary400 : brand.source.primaryPale, true),
       ],
       info: { author: "tools/brand", version: 1 },
     },
@@ -124,6 +159,27 @@ function accentColorSet(brand) {
     2,
   ) + "\n";
 }
+
+/** What is on screen before the first frame. White and black, as iOS draws it
+ *  unasked, for a brand with no look of its own. */
+function launchColorSet(brand) {
+  return JSON.stringify(
+    {
+      colors: [
+        colourEntry(brand.look ? brand.source.surface : "#ffffff", false),
+        colourEntry(brand.look ? brand.dark.bg : "#000000", true),
+      ],
+      info: { author: "tools/brand", version: 1 },
+    },
+    null,
+    2,
+  ) + "\n";
+}
+
+/** The light neutrals and the red, for a brand that does not set its own. */
+const SHARED = {
+  surface2: "#f1efe6", border: "#e0ded1", alert: "#b3402f", alertDark: "#c8533f", card: 14,
+};
 
 function xcconfig(brand) {
   return `// Generated from brands/${brand.id}.yaml. Do not edit.
@@ -161,8 +217,9 @@ function swiftHex(value) {
 }
 
 function swift(brand) {
-  const { ramp, source, dark } = brand;
+  const { ramp, source, dark, light, shape, type } = brand;
   const hex = (v) => `Color(hex: ${swiftHex(v)})`;
+  const font = (role) => (type?.app ? JSON.stringify(type.app[role].name) : "nil");
   return `// Generated from brands/${brand.id}.yaml. Do not edit.
 
 import SwiftUI
@@ -239,6 +296,26 @@ enum Brand {
         static let onPrimary = ${hex(dark.onPrimary)}
         static let raised = ${hex(dark.raised)}
         static let accentPale = ${hex(dark.accentPale)}
+    }
+
+    /// What one brand's look sets and the others share.
+    enum Look {
+        /// The look this build was made with, "" for the brand's usual one.
+        /// Screens laid out differently for it ask here.
+        static let name = ${JSON.stringify(brand.look ?? "")}
+
+        static let raised = ${hex(light?.surface2 ?? SHARED.surface2)}
+        static let hairline = ${hex(light?.border ?? SHARED.border)}
+        static let alert = ${hex(light?.alert ?? SHARED.alert)}
+        static let alertDark = ${hex(light ? dark.alert : SHARED.alertDark)}
+        static let onAlertDark = ${light ? hex(dark.onAlert) : "Color.white"}
+        static let corner: CGFloat = ${shape?.card ?? SHARED.card}
+
+        /// Fonts of the brand's own, by PostScript name. Nil is the phone's.
+        static let heading: String? = ${font("heading")}
+        static let headingLarge: String? = ${font("headingLarge")}
+        static let figure: String? = ${font("figure")}
+        static let fontFiles: [String] = ${JSON.stringify(Object.values(type?.app ?? {}).map(({ file }) => basename(file, ".ttf")))}
     }
 }
 `;

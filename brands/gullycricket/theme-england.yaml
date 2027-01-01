@@ -67,6 +67,13 @@ shape:
 type:
   heading: Libre Caslon Text
   headingLarge: Libre Caslon Display
+  # The same faces as whole files for the apps, which cannot read woff2, and the
+  # score face, which the web already has. `name` is the font's own PostScript
+  # name: an iPhone finds it by that and by nothing else.
+  app:
+    heading: { name: LibreCaslonText-Bold, file: brands/gullycricket/england/app-fonts/LibreCaslonText-Bold.ttf }
+    headingLarge: { name: LibreCaslonDisplay-Regular, file: brands/gullycricket/england/app-fonts/LibreCaslonDisplay-Regular.ttf }
+    figure: { name: BarlowCondensed-Bold, file: brands/gullycricket/england/app-fonts/BarlowCondensed-Bold.ttf }
   faces:
     - family: Libre Caslon Display
       weight: "400"

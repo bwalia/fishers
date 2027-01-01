@@ -22,13 +22,13 @@
  * from the source it came from, which is the failure this exists to avoid.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BrandError, checkContrast, listBrands, listThemes, loadBrand } from "./src/brand.mjs";
 import { webAssets, webFiles } from "./src/targets/web.mjs";
 import { androidFiles } from "./src/targets/android.mjs";
-import { iosFiles } from "./src/targets/ios.mjs";
+import { iosFiles, iosStale } from "./src/targets/ios.mjs";
 import { wslproxyFiles } from "./src/targets/wslproxy.mjs";
 import {
   dnsHostsFor,
@@ -155,6 +155,7 @@ function main(argv) {
           `No target called "${target}". There is: ${Object.keys(TARGETS).join(", ")}`,
         );
       }
+      if (target === "ios") for (const old of iosStale(repoRoot, outDir)) rmSync(old, { recursive: true, force: true });
       write(build(brand, repoRoot, outDir));
     }
     return 0;

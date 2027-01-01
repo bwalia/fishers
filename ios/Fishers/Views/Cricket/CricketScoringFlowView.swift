@@ -767,7 +767,7 @@ struct CricketScoringFlowView: View {
             .font(FishersTheme.caption)
             .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.borderedProminent)
+        .filledButton()
         .tint(named ? FishersTheme.available : FishersTheme.accent)
         .disabled(named || sheet.count < 2)
     }

@@ -14,7 +14,7 @@ struct ClubWelcomeSheet: View {
         VStack(spacing: FishersTheme.space2) {
             Image(systemName: "checkmark")
                 .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(FishersTheme.onPitch)
                 .frame(width: 64, height: 64)
                 .background(FishersTheme.pitch, in: Circle())
                 .padding(.top, FishersTheme.space3)
@@ -43,7 +43,7 @@ struct ClubWelcomeSheet: View {
                 Label(t("lb.add_players"), systemImage: "person.badge.plus")
                     .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
             }
-            .buttonStyle(.borderedProminent)
+            .filledButton()
             .controlSize(.large)
             Button(t("cl.ill_do_it_later")) { dismiss() }
                 .frame(minHeight: FishersTheme.minTap)
@@ -58,9 +58,9 @@ struct ClubWelcomeSheet: View {
             ZStack {
                 Circle().fill(number == nil || current ? FishersTheme.pitch : FishersTheme.raised)
                 if let number {
-                    Text("\(number)").font(FishersTheme.caption).foregroundStyle(current ? .white : .secondary)
+                    Text("\(number)").font(FishersTheme.caption).foregroundStyle(current ? FishersTheme.onPitch : .secondary)
                 } else {
-                    Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
+                    Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(FishersTheme.onPitch)
                 }
             }
             .frame(width: 26, height: 26)
@@ -512,7 +512,7 @@ struct SharedPlayerCardView: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .filledButton()
                         .disabled(busy || place == nil || (teamId == nil && place?.canInviteToClub == false))
                     }
                 }

@@ -59,7 +59,7 @@ struct BillShareBlock: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
             }
-            .buttonStyle(.borderedProminent)
+            .filledButton()
             .tint(FishersTheme.pitch)
             if anyoneOwes {
                 Button {

@@ -47,7 +47,7 @@ struct ShareProfileView: View {
                         Label(t("sc.share"), systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .filledButton()
                     .simultaneousGesture(TapGesture().onEnded { shared() })
                 }
 
@@ -68,7 +68,7 @@ struct ShareProfileView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                 }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .disabled(busy)
             }
 

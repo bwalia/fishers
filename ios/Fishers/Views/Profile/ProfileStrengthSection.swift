@@ -35,7 +35,7 @@ struct ProfileStrengthSection: View {
                             .font(FishersTheme.subhead.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 36)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .filledButton()
 
                     if offersReminder {
                         Button {

@@ -85,7 +85,7 @@ private struct RateOne: View {
                 Button(umpire.myRating == nil ? tr("Submit") : tr("Update")) {
                     Task { await submit() }
                 }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .disabled(busy || rating < 1)
 
                 if umpire.myRating != nil {

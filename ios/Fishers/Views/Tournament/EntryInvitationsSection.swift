@@ -42,7 +42,7 @@ struct EntryInvitationsSection: View {
                                     Text(t("le.accept"))
                                 }
                             }
-                            .buttonStyle(.borderedProminent)
+                            .filledButton()
                             .controlSize(.small)
 
                             Button(t("ev.decline")) {

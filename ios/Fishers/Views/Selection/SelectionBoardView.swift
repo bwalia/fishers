@@ -250,7 +250,7 @@ struct SelectionBoardView: View {
                     Text(t("ld.publish_squad")).frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .filledButton()
             .disabled(store.selected.isEmpty || store.isPublishing)
         }
         .padding()

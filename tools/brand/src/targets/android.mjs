@@ -21,6 +21,7 @@ export function androidFiles(brand, repoRoot, outDir) {
     { path: join(dir, "strings.xml"), contents: strings(brand) },
     { path: join(dir, "brand_colors.xml"), contents: colours(brand) },
     ...launcher(brand, repoRoot, res),
+    ...look(brand, repoRoot, res),
   ];
 }
 
@@ -55,6 +56,52 @@ function launcher(brand, repoRoot, res) {
   }));
 }
 
+const RESOURCES = '<?xml version="1.0" encoding="utf-8"?>\n';
+
+/**
+ * What only a brand with a look of its own gets: its fonts, an icon the phone
+ * can cut and theme, and its own page colour before the first frame.
+ */
+function look(brand, repoRoot, res) {
+  if (!brand.look) return [];
+  const fonts = Object.entries(brand.type?.app ?? {}).map(([role, { file }]) => ({
+    path: join(res, "font", `brand_${role.toLowerCase()}.ttf`),
+    contents: readFileSync(join(repoRoot, file)),
+  }));
+  const mark = join(repoRoot, artworkDir(brand), "launcher-432.png");
+  const icon = !existsSync(mark)
+    ? []
+    : [
+        { path: join(res, "drawable-xxxhdpi", "ic_launcher_mark.png"), contents: readFileSync(mark) },
+        {
+          path: join(res, "mipmap-anydpi-v26", "ic_launcher.xml"),
+          contents: `${RESOURCES}<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/brand_primary_600" />
+    <foreground android:drawable="@drawable/ic_launcher_mark" />
+    <monochrome android:drawable="@drawable/ic_launcher_mark" />
+</adaptive-icon>
+`,
+        },
+      ];
+  const page = (folder, colour) => ({
+    path: join(res, folder, "brand_window.xml"),
+    contents: `${RESOURCES}<resources>\n    <color name="window_background">${colour}</color>\n</resources>\n`,
+  });
+  return [
+    ...fonts,
+    ...icon,
+    page("values", brand.source.surface),
+    page("values-night", brand.dark.bg),
+    // The fonts are found by name, because a brand without them has no
+    // R.font to compile against. The shrinker sees no reference and would
+    // take them out of a release build, and only out of a release build.
+    {
+      path: join(res, "raw", "brand_keep.xml"),
+      contents: `${RESOURCES}<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@font/brand_*" />\n`,
+    },
+  ];
+}
+
 function strings(brand) {
   return `<?xml version="1.0" encoding="utf-8"?>
 <!-- Generated from brands/${brand.id}.yaml. Do not edit. -->
@@ -72,7 +119,7 @@ function strings(brand) {
 }
 
 function colours(brand) {
-  const { ramp, source, dark } = brand;
+  const { ramp, source, dark, light, shape } = brand;
   return `<?xml version="1.0" encoding="utf-8"?>
 <!-- Generated from brands/${brand.id}.yaml. Do not edit.
 
@@ -118,6 +165,22 @@ function colours(brand) {
     <color name="brand_dark_on_primary">${dark.onPrimary}</color>
     <color name="brand_dark_raised">${dark.raised}</color>
     <color name="brand_dark_accent_pale">${dark.accentPale}</color>
+
+    <!-- The light neutrals and the reds, the same for every brand that does
+         not set its own. -->
+    <color name="brand_light_surface_2">${light?.surface2 ?? "#f1efe6"}</color>
+    <color name="brand_light_surface_3">${light?.surface3 ?? "#e6e6da"}</color>
+    <color name="brand_light_border">${light?.border ?? "#e0ded1"}</color>
+    <color name="brand_light_border_strong">${light?.borderStrong ?? "#c9c8b8"}</color>
+    <color name="brand_alert">${light?.alert ?? "#b3261e"}</color>
+    <color name="brand_alert_pale">${light?.alertPale ?? "#f9dedc"}</color>
+    <color name="brand_dark_alert">${light ? dark.alert : "#f2b8b5"}</color>
+
+    <!-- The look this build was made with, empty for the brand's usual one.
+         Screens laid out differently for it ask here. -->
+    <string name="brand_look" translatable="false">${brand.look ?? ""}</string>
+    <integer name="brand_corner_card">${shape?.card ?? -1}</integer>
+    <integer name="brand_corner_button">${shape?.button ?? -1}</integer>
 </resources>
 `;
 }

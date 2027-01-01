@@ -133,7 +133,7 @@ struct PaymentSetupWizard: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
             }
-            .buttonStyle(.borderedProminent)
+            .filledButton()
             .tint(FishersTheme.pitch)
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
@@ -171,7 +171,7 @@ struct PaymentSetupWizard: View {
                     .font(FishersTheme.headline)
                     .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                 }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .tint(FishersTheme.pitch)
                 Button {
                     problem = nil

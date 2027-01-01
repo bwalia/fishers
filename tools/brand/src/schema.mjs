@@ -51,6 +51,9 @@ const DARK_ALERT_COLOURS = ["alert", "onAlert"];
 
 const SHAPE = ["card", "control", "button"];
 
+/// What the apps set type in, beyond the phone's own.
+export const APP_FONTS = ["heading", "headingLarge", "figure"];
+
 /// What a theme file may set. The look, never the identity.
 export const THEME_KEYS = ["source", "ramp", "dark", "light", "shape", "type", "artwork"];
 
@@ -206,6 +209,15 @@ export function validate(brand, source) {
           }
         }
       });
+    }
+  }
+
+  for (const role of brand?.type?.app === undefined ? [] : APP_FONTS) {
+    for (const key of ["name", "file"]) {
+      const value = brand.type.app?.[role]?.[key];
+      if (typeof value !== "string" || !value.trim()) {
+        problems.push(`${where(`type.app.${role}.${key}`)} is missing`);
+      }
     }
   }
 
