@@ -14,7 +14,8 @@ import {
   type MatchState,
 } from "@/lib/cricket";
 import { useT } from "@/lib/i18n/provider";
-import { brand } from "@/brand.generated";
+import { brand, look } from "@/brand.generated";
+import { LiveBoard } from "@/components/look/LiveBoard";
 
 type PublicScoreboard = {
   match_id: string;
@@ -128,13 +129,14 @@ export default function LiveScoreboardPage({
   return (
     <main id="main" className="shell live-board">
       {board && <Moments state={board.state} nameOf={(id) => nameOf(board, id)} />}
-      <header className="live-hero">
+      {look && board && <LiveBoard board={board} nameOf={(id) => nameOf(board, id)} stale={!!error} />}
+      {!(look && board) && <header className="live-hero">
         <p className="tag">{t("sr.live_scoreboard")}</p>
         <h1>{brand.name}</h1>
         <p className="muted">
           {t("sr.full_match_scoreboard_updates_live_bal")}
         </p>
-      </header>
+      </header>}
 
       {loading && !board && <p className="muted">{t("sr.loading_live_score")}</p>}
       {error && !board && (
@@ -149,7 +151,7 @@ export default function LiveScoreboardPage({
 
       {board && (
         <>
-          <section className="panel score-panel">
+          {!look && <section className="panel score-panel">
             <div className="select-row">
               <span className="tag">{board.status}</span>
               {board.club_name && <span className="muted">{board.club_name}</span>}
@@ -215,7 +217,7 @@ export default function LiveScoreboardPage({
               expires {new Date(board.expires_at).toLocaleString()}
             </p>
             {error && <p className="muted">Refresh issue: {error}</p>}
-          </section>
+          </section>}
 
           <ReshareLiveLink homeName={board.home_name} awayName={board.away_name} />
 

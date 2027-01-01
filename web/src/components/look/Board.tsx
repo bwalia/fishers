@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
 
 /// The pieces of a painted scoreboard, shared by the home page, the live page
 /// and the club page. All numbers run left to right in every language: 142/4
@@ -7,17 +9,22 @@ import type { ReactNode } from "react";
 /// A score on plates, one plate a figure. Read out as one score, not as five
 /// separate digits.
 export function Plates({ score, size = "lg" }: { score: string; size?: "lg" | "md" }) {
+  // Keyed by the figure as well as the place, so a plate that changes is a new
+  // plate and flips, and one that did not stays still. What was up when the
+  // page opened never flips: nothing had changed.
+  const keys = [...score].map((c, i) => `${score.length - i}:${c}`);
+  const [opening] = useState(() => new Set(keys));
   return (
     <span className={`plates ${size}`} dir="ltr" role="img" aria-label={score}>
-      {[...score].map((c, i) =>
-        /\d/.test(c) ? (
-          // Keyed by the figure as well as the place, so a plate that changes
-          // is a new plate and flips, and one that did not stays still.
-          <span className="plate" key={`${score.length - i}${c}`} aria-hidden="true">{c}</span>
-        ) : (
-          <span className="plate-gap" key={`${score.length - i}${c}`} aria-hidden="true">{c}</span>
-        ),
-      )}
+      {[...score].map((c, i) => (
+        <span
+          key={keys[i]}
+          className={/\d/.test(c) ? `plate${opening.has(keys[i]) ? "" : " flip"}` : "plate-gap"}
+          aria-hidden="true"
+        >
+          {c}
+        </span>
+      ))}
     </span>
   );
 }
