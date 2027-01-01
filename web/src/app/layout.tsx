@@ -2,16 +2,17 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Barlow, Barlow_Condensed, Noto_Sans_Gurmukhi } from "next/font/google";
 import "./globals.css";
+import "./look.css";
 import { OfflineReady } from "@/components/OfflineReady";
 import { ShellNav } from "@/components/ShellNav";
 import { MobileNav } from "@/components/MobileNav";
 import { SiteFooter } from "@/components/SiteFooter";
 import { AppBanner } from "@/components/AppBanner";
 import { LiveAlerts } from "@/components/LiveAlerts";
-import { LOCALES, makeT } from "@/lib/i18n";
+import { LOCALES, en, makeT } from "@/lib/i18n";
 import { getLocale } from "@/lib/i18n/server";
 import { LocaleProvider } from "@/lib/i18n/provider";
-import { brand } from "@/brand.generated";
+import { brand, look } from "@/brand.generated";
 import { siteUrl } from "@/lib/site";
 
 // next/font self-hosts and sets font-display: swap, so no FOIT and no layout
@@ -50,10 +51,13 @@ const gurmukhi = Noto_Sans_Gurmukhi({
 ///
 /// No `title.template` on purpose: every page here already ends its own title
 /// with the brand, and a template would make that "Privacy — Fishers — Fishers".
+const title = `${brand.name} — ${look ? en["eng.title"] : brand.tagline}`;
+const description = look ? en["eng.lead"] : brand.description;
+
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
-  title: `${brand.name} — ${brand.tagline}`,
-  description: brand.description,
+  title,
+  description,
   applicationName: brand.name,
   // No `alternates.canonical` and no `openGraph.url` here, however much they
   // look like they belong: a route that does not set its own inherits this
@@ -64,13 +68,13 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: brand.name,
-    title: `${brand.name} — ${brand.tagline}`,
-    description: brand.description,
+    title,
+    description,
   },
   twitter: {
     card: "summary_large_image",
-    title: `${brand.name} — ${brand.tagline}`,
-    description: brand.description,
+    title,
+    description,
   },
 };
 
@@ -174,6 +178,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html
       lang={locale}
       dir={LOCALES[locale].dir}
+      data-look={look || undefined}
       className={`${barlow.variable} ${barlowCondensed.variable} ${gurmukhi.variable}`}
       suppressHydrationWarning
     >

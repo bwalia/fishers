@@ -101,7 +101,7 @@ function applyTheme(repoRoot, id, brand, theme) {
       `${where} sets ${stray.join(", ")}. A theme changes only the look: ${THEME_KEYS.join(", ")}`,
     );
   }
-  const themed = { ...brand };
+  const themed = { ...brand, look: theme };
   for (const [key, value] of Object.entries(look ?? {})) {
     themed[key] =
       value && typeof value === "object" && !Array.isArray(value) ? { ...brand[key], ...value } : value;

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BrandMark } from "@/components/BrandMark";
-import { brand } from "@/brand.generated";
+import { brand, look } from "@/brand.generated";
+import { AUDIENCES } from "@/lib/audiences";
 import { getT } from "@/lib/i18n/server";
 import { appVersion } from "@/lib/version";
 import { StoreBadges } from "@/components/AppStoreBadge";
@@ -28,7 +29,7 @@ export async function SiteFooter() {
             <BrandMark size={36} />
             {brand.name}
           </p>
-          <p className="muted">{t("foot.blurb")}</p>
+          <p className="muted">{t(look ? "eng.line" : "foot.blurb")}</p>
           {brand.appStoreUrl && (
             <div className="site-foot-app">
               <p className="site-foot-app-head">
@@ -48,7 +49,14 @@ export async function SiteFooter() {
           <div className="site-foot-col">
             <h2>{t("foot.the_app")}</h2>
             <Link href="/tour">{t("foot.tour")}</Link>
-            <Link href="/docs">{t("foot.guide")}</Link>
+            {look ? (
+              <>
+                <Link href="/guide">{t("eng.help_guide")}</Link>
+                {AUDIENCES.map((who) => <Link key={who} href={`/for/${who}`}>{t(`eng.nav_${who}`)}</Link>)}
+              </>
+            ) : (
+              <Link href="/docs">{t("foot.guide")}</Link>
+            )}
             <Link href="/hire">{t("nav.hire")}</Link>
             {hasBlog && <Link href="/blog">{t("foot.blog")}</Link>}
           </div>
@@ -70,6 +78,7 @@ export async function SiteFooter() {
           <div className="site-foot-col">
             <h2>{t("foot.get_in_touch")}</h2>
             <Link href="/support">{t("sup.support")}</Link>
+            {look && <Link href="/docs">{t("eng.developers")}</Link>}
             <a href={`mailto:${brand.supportEmail}`}>{brand.supportEmail}</a>
           </div>
         </nav>
@@ -78,8 +87,10 @@ export async function SiteFooter() {
       <div className="site-foot-bar">
         <p className="muted">
           © {year} {brand.legalName}. {t("foot.rights")}
+          {look && <> {t("eng.part_of")}.</>}
         </p>
-        {version && (
+        {version && look && <p className="muted">{t("eng.version", { v: version.tag.replace(/^v/, "") })}</p>}
+        {version && !look && (
           <a
             className="site-foot-build"
             href={version.url}

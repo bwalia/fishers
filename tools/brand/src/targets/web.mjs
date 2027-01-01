@@ -286,5 +286,8 @@ function typescript(brand, mark) {
 export const brand = ${JSON.stringify(value, null, 2)} as const;
 
 export type Brand = typeof brand;
+
+/** The theme this build was made with, or "" for the brand as it is. */
+export const look: string = ${JSON.stringify(brand.look ?? "")};
 `;
 }

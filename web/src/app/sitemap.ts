@@ -2,6 +2,8 @@ import type { MetadataRoute } from "next";
 import { apiV1 } from "@/lib/api";
 import { isIndexable, siteUrl } from "@/lib/site";
 import { postsForBrand } from "@/lib/blog";
+import { AUDIENCES } from "@/lib/audiences";
+import { look } from "@/brand.generated";
 
 /// Rendered per request, never at build time.
 ///
@@ -36,6 +38,9 @@ const STATIC: { path: string; priority: number }[] = [
   { path: "/terms", priority: 0.3 },
   { path: "/privacy", priority: 0.3 },
   { path: "/delete-account", priority: 0.3 },
+  ...(look
+    ? [{ path: "/guide", priority: 0.7 }, ...AUDIENCES.map((who) => ({ path: `/for/${who}`, priority: 0.7 }))]
+    : []),
 ];
 
 /// Club pages a club chose to publish — the only part of this site holding
