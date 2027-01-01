@@ -116,7 +116,7 @@ body:has(.eng-home) :is(.app-banner, .site-foot-app) { display: none; }
 }
 .plate-gap { font-weight: 600; font-size: 0.84em; }
 @media (prefers-reduced-motion: no-preference) {
-  .plate.flip { animation: plate-flip 180ms ease-out; }
+  .plate.turned { animation: plate-flip 180ms ease-out; }
 }
 @keyframes plate-flip { from { transform: rotateX(-90deg); } to { transform: none; } }
 

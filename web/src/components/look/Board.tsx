@@ -19,7 +19,7 @@ export function Plates({ score, size = "lg" }: { score: string; size?: "lg" | "m
       {[...score].map((c, i) => (
         <span
           key={keys[i]}
-          className={/\d/.test(c) ? `plate${opening.has(keys[i]) ? "" : " flip"}` : "plate-gap"}
+          className={/\d/.test(c) ? `plate${opening.has(keys[i]) ? "" : " turned"}` : "plate-gap"}
           aria-hidden="true"
         >
           {c}
