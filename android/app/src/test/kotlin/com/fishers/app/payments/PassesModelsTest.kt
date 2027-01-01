@@ -90,7 +90,8 @@ class PassesModelsTest {
         assertEquals(PassBilling.Unknown, pass.billing)
         assertEquals(PassStanding.Unknown, pass.standing)
         assertEquals("Covered ✓", pass.standingWords())
-        assertEquals("Next payment 21 Dec", pass.adminWords())
+        // The year is written once it is not this year, so the words move with the clock.
+        assertEquals("Next payment ${dayMonth("2026-12-21")}", pass.adminWords())
 
         val plan = Captured.json.decodeFromString<PassPlan>(
             Captured.text("stepBC_pass_created_instalments").replace("\"league_match\"", "\"darts_night\""),
