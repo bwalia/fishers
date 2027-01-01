@@ -6287,5 +6287,7 @@ export const pa: Dict = {
   "gd.lang_1": "ਪੇਜ ਦੇ ਉੱਪਰ ਗਲੋਬ ਵਰਤੋ। ਸਿਰਫ਼ ਤੁਹਾਡੀਆਂ ਸਕਰੀਨਾਂ ਬਦਲਦੀਆਂ ਹਨ।",
   "gd.stuck": "ਅਜੇ ਵੀ ਮੁਸ਼ਕਲ ਹੈ?",
   "gd.stuck_body": "ਸਾਨੂੰ ਲਿਖੋ। ਇੱਕ ਇਨਸਾਨ ਪੜ੍ਹਦਾ ਹੈ।",
+  // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
+  "sc.undo_needs_signal": "ਇਸ ਡਿਵਾਈਸ 'ਤੇ ਅਜੇ ਪੂਰਾ ਮੈਚ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਸਿਗਨਲ ਤੋਂ ਬਿਨਾਂ ਗੇਂਦ ਵਾਪਸ ਨਹੀਂ ਹੋ ਸਕਦੀ। ਆਨਲਾਈਨ ਹੋਣ 'ਤੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
 
 };

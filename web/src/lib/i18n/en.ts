@@ -6306,6 +6306,8 @@ export const en = {
   "gd.lang_1": "Use the globe at the top of the page. Only your own screens change.",
   "gd.stuck": "Still stuck?",
   "gd.stuck_body": "Write to us. A person reads it.",
+  // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
+  "sc.undo_needs_signal": "This device does not hold the whole match yet, so it cannot undo without signal. Try again when you are back online.",
 
 } as const;
 
