@@ -6309,6 +6309,20 @@ export const en = {
   // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
   "sc.undo_needs_signal": "This device does not hold the whole match yet, so it cannot undo without signal. Try again when you are back online.",
 
+  // MARK: The England look: live score and club pages. Punjabi is a draft until a native speaker signs it off.
+  "eng.v": "v",
+  "eng.overs_n": "{n} overs",
+  "eng.need_n": "{team} need {runs} from {balls} balls",
+  "eng.bowling": "bowling",
+  "eng.on_strike": "on strike",
+  "eng.finished": "Finished",
+  "eng.not_started": "Not started",
+  "eng.updated": "Updated {time}",
+  "eng.est": "Since {year}",
+  "eng.season_n": "Season {season}",
+  "eng.won_of_n": "{won} of {played}",
+  "eng.kept_on": "Fixtures and figures kept on {brand}.",
+
 } as const;
 
 /// Every key the product can say. Derived, never written by hand.

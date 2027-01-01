@@ -116,7 +116,7 @@ body:has(.eng-home) :is(.app-banner, .site-foot-app) { display: none; }
 }
 .plate-gap { font-weight: 600; font-size: 0.84em; }
 @media (prefers-reduced-motion: no-preference) {
-  .plates.flip .plate { animation: plate-flip 180ms ease-out; }
+  .plate.turned { animation: plate-flip 180ms ease-out; }
 }
 @keyframes plate-flip { from { transform: rotateX(-90deg); } to { transform: none; } }
 
@@ -200,3 +200,37 @@ body:has(.eng-home) :is(.app-banner, .site-foot-app) { display: none; }
   background: var(--brand-dark-bg);
   color: var(--fg);
 }
+
+/* ---- a shared live score ---- */
+/* The board goes edge to edge; the scorecard under it keeps the page's track. */
+.shell:has(.live-top) { max-width: none; padding-inline: 0; padding-top: 0; }
+.live-board:has(.live-top) > :not(.live-top) { width: min(100% - 2 * clamp(16px, 4vw, 40px), 1160px); margin-inline: auto; }
+.live-top { margin-bottom: var(--s5); padding-block: clamp(28px, 4vw, 56px); }
+.live-top > .eng-wrap { display: grid; gap: var(--s5); }
+.live-top h1 { max-width: none; font-size: clamp(1.9rem, 1.3rem + 2.4vw, 3.2rem); }
+.live-top h1 small { font-size: 0.6em; color: var(--fg-muted); }
+.live-status { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0 0 var(--s2); font: 600 1.15rem/1.4 var(--font-display); }
+.live-main { display: grid; gap: var(--s4); max-width: 760px; }
+.live-score { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font: 500 1.2rem/1 var(--font-display); }
+.live-board:has(.live-top) > .live-top ~ * { margin-bottom: var(--s5); }
+.live-crease { display: grid; margin: 0; }
+.live-crease > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); padding-block: 10px; border-top: 1px solid var(--border); }
+.live-crease dt { min-width: 0; overflow-wrap: anywhere; font-size: 1.1rem; font-weight: 500; }
+.live-crease dd { margin: 0; font: 700 1.6rem/1 var(--font-display); white-space: nowrap; }
+.live-crease small { font-size: 1rem; font-weight: 500; color: var(--fg-muted); }
+.live-fine { margin: 0; color: var(--fg-muted); }
+
+/* ---- a club's page ---- */
+.honours h2 { margin: 0; padding-bottom: var(--s4); text-align: center; font-size: 1.5rem; }
+.honours dl > div > dt:empty { display: none; }
+.club-place { margin: 0; color: var(--fg-muted); font-size: 1.1rem; }
+.club-cols { display: grid; gap: var(--s6) clamp(36px, 6vw, 80px); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.club-cols h2 { margin: 0 0 var(--s4); }
+.club-cols .eng-sub + .eng-sub { margin-top: var(--s3); }
+.ruled { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--border-strong); }
+.ruled li { display: flex; gap: var(--s4); align-items: baseline; padding-block: 14px; border-top: 1px solid var(--border-strong); }
+.ruled time { flex: none; min-width: 6.5em; font: 600 1.15rem/1.3 var(--font-display); color: var(--fg-muted); }
+.ruled b { min-width: 0; overflow-wrap: anywhere; font-weight: 500; font-size: 1.1rem; }
+.club-face { display: flex; align-items: center; gap: var(--s5); }
+.club-face p { margin: 0; color: var(--fg-muted); }
+.club-face h2 { margin: 0; font: 700 1.5rem/1.3 var(--font-heading); }

@@ -6290,4 +6290,18 @@ export const pa: Dict = {
   // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
   "sc.undo_needs_signal": "ਇਸ ਡਿਵਾਈਸ 'ਤੇ ਅਜੇ ਪੂਰਾ ਮੈਚ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਸਿਗਨਲ ਤੋਂ ਬਿਨਾਂ ਗੇਂਦ ਵਾਪਸ ਨਹੀਂ ਹੋ ਸਕਦੀ। ਆਨਲਾਈਨ ਹੋਣ 'ਤੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
 
+  // MARK: The England look: live score and club pages. Punjabi is a draft until a native speaker signs it off.
+  "eng.v": "ਬਨਾਮ",
+  "eng.overs_n": "{n} ਓਵਰ",
+  "eng.need_n": "{team} ਨੂੰ {balls} ਗੇਂਦਾਂ ਵਿੱਚ {runs} ਦੌੜਾਂ ਚਾਹੀਦੀਆਂ ਹਨ",
+  "eng.bowling": "ਗੇਂਦਬਾਜ਼ੀ",
+  "eng.on_strike": "ਸਟ੍ਰਾਈਕ ਤੇ",
+  "eng.finished": "ਖਤਮ",
+  "eng.not_started": "ਸ਼ੁਰੂ ਨਹੀਂ ਹੋਇਆ",
+  "eng.updated": "{time} ਤੇ ਅੱਪਡੇਟ",
+  "eng.est": "{year} ਤੋਂ",
+  "eng.season_n": "ਸੀਜ਼ਨ {season}",
+  "eng.won_of_n": "{played} ਵਿੱਚੋਂ {won}",
+  "eng.kept_on": "ਮੈਚ ਅਤੇ ਅੰਕੜੇ {brand} ਤੇ।",
+
 };

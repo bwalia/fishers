@@ -3,7 +3,8 @@
 import { use, useEffect, useState } from "react";
 import { apiV1 } from "@/lib/api";
 import { Avatar } from "@/components/Avatar";
-import { brand } from "@/brand.generated";
+import { brand, look } from "@/brand.generated";
+import { EnglandClub } from "@/components/look/EnglandClub";
 import { useT } from "@/lib/i18n/provider";
 
 type ClubPage = {
@@ -71,6 +72,8 @@ export default function PublicClubPage({ params }: { params: Promise<{ slug: str
         <div className="skeleton" style={{ height: 320 }} />
       </main>
     );
+
+  if (look === "england") return <EnglandClub page={page} />;
 
   const { club, record } = page;
 
