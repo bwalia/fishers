@@ -6333,7 +6333,6 @@ export const en = {
   // MARK: The England look: leaving the scoring screen. Punjabi is a draft.
   "eng.leave_scoring": "Leave scoring? Every ball so far is saved.",
   // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
-  "sc.undo_needs_signal": "This device does not hold the whole match yet, so it cannot undo without signal. Try again when you are back online.",
 
   // MARK: Gully Cricket England: the scoring screen on a phone
   "eng.leave": "Leave scoring",
