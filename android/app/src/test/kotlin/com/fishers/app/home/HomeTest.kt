@@ -5,6 +5,8 @@ import com.fishers.app.chat.ConversationSummary
 import com.fishers.app.clubs.Club
 import com.fishers.app.fixtures.EventStatus
 import com.fishers.app.fixtures.MyFixture
+import com.fishers.app.fixtures.RsvpRequest
+import com.fishers.app.fixtures.RsvpStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -138,5 +140,34 @@ class HomeTest {
         advanceUntilIdle()
 
         assertTrue(model.state.value.error!!.contains("connection"))
+    }
+
+    private fun answering(sent: suspend (RsvpRequest) -> Unit) = HomeViewModel(object : FakeFishersApi() {
+        override suspend fun myFixtures() = listOf(event("next", "2026-09-26T12:00:00Z"))
+        override suspend fun conversations() = emptyList<ConversationSummary>()
+        override suspend fun myClubs() = emptyList<Club>()
+        override suspend fun rsvp(id: String, body: RsvpRequest) = sent(body)
+    })
+
+    @Test
+    fun `one tap answers the next match`() = runTest(dispatcher.scheduler) {
+        val sent = mutableListOf<RsvpStatus>()
+        val model = answering { sent += it.status }
+        model.load(now); advanceUntilIdle()
+        model.answer(model.state.value.next!!, RsvpStatus.Going)
+        assertEquals("shown before it is sent", RsvpStatus.Going, model.state.value.next?.myRsvp)
+        advanceUntilIdle()
+        assertEquals(listOf(RsvpStatus.Going), sent)
+        assertEquals(RsvpStatus.Going, model.state.value.next?.myRsvp)
+        assertTrue(!model.state.value.answerFailed && !model.state.value.answering)
+    }
+
+    @Test
+    fun `an answer that did not arrive is taken back`() = runTest(dispatcher.scheduler) {
+        val model = answering { throw IOException("no signal") }
+        model.load(now); advanceUntilIdle()
+        model.answer(model.state.value.next!!, RsvpStatus.Going); advanceUntilIdle()
+        assertNull(model.state.value.next?.myRsvp)
+        assertTrue(model.state.value.answerFailed)
     }
 }

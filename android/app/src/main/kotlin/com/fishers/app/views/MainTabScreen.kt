@@ -55,6 +55,7 @@ import com.fishers.app.views.clubs.ClubsTabRoot
 import com.fishers.app.views.fixtures.FixturesTabRoot
 import com.fishers.app.theme.look
 import com.fishers.app.views.home.HomeActions
+import com.fishers.app.views.home.MatchFirst
 import com.fishers.app.views.match.ScoreMatchRoute
 import com.fishers.app.views.home.HomeScreen
 import com.fishers.app.views.nav.LocalAppDeps
@@ -242,6 +243,11 @@ fun MainTabScreen(
                             onOpenScores = { scoresOpen = true },
                             actions = { HomeActions(offline = state.offline) },
                             owed = { YouOweCard(owed.dues, onOpen = { navigator.push(DuesRoute()) }) },
+                            matchFirst = if (MaterialTheme.look.isEngland) {
+                                { MatchFirst(state, onAnswer = home::answer) }
+                            } else {
+                                null
+                            },
                         )
                     }
 

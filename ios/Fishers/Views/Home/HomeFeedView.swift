@@ -28,6 +28,19 @@ struct HomeFeedView: View {
         events.filter { $0.startAt > .now }
     }
 
+    /// The soonest thing that is still on.
+    private var nextUp: Event? {
+        upcoming.filter { !["cancelled", "postponed"].contains($0.status) }.min { $0.startAt < $1.startAt }
+    }
+
+    /// The match opened from the card at the top.
+    @State private var openMatch: UUID?
+
+    /// Every live match, less the one already at the top of the screen.
+    private var alsoLive: [CricketFixtureRow] {
+        FishersTheme.isEngland ? Array(live.dropFirst()) : live
+    }
+
     /// The club this person started — the one the secretary guide is about.
     private var ownClub: Club? {
         guard let id = session.user?.id else { return nil }
@@ -42,6 +55,14 @@ struct HomeFeedView: View {
                         Text(error)
                             .font(FishersTheme.footnote)
                             .foregroundStyle(.red)
+                    }
+                }
+
+                if FishersTheme.isEngland, loaded, !clubContext.clubs.isEmpty {
+                    Section {
+                        MatchFirst(live: live.first, next: nextUp, userId: session.user?.id) { openMatch = $0 }
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
                     }
                 }
 
@@ -122,9 +143,9 @@ struct HomeFeedView: View {
                 // Above the fixture list on purpose: a match being played now
                 // is the only thing here with something to do about it right
                 // this minute.
-                if !live.isEmpty {
+                if !alsoLive.isEmpty {
                     Section {
-                        ForEach(live) { fixture in
+                        ForEach(alsoLive) { fixture in
                             NavigationLink(value: fixture) {
                                 LiveFixtureRow(fixture: fixture)
                             }
@@ -210,6 +231,7 @@ struct HomeFeedView: View {
                     .accessibilityLabel(tr("Shop"))
                 }
             }
+            .navigationDestination(item: $openMatch) { EventDetailView(eventId: $0) }
             .navigationDestination(for: Event.self) { EventDetailView(eventId: $0.id) }
             // Through the fixture, not straight into scoring: EventDetailView
             // is where the question of whether *this* person may score it is

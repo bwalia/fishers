@@ -1,6 +1,6 @@
 import XCTest
 
-/// The scoring pad in the England look: how many taps the
+/// The scoring pad and the home screen in the England look: how many taps the
 /// quick jobs take, and a picture of each.
 ///
 /// Build with the look on first, or these skip:
@@ -87,5 +87,35 @@ final class EnglandLookTour: APITourCase {
             XCTAssertGreaterThanOrEqual(app.buttons[key].frame.height, 44, key)
         }
         capture("pad-big-text")
+    }
+
+    func testHomeAsksOneQuestion() throws {
+        try skipWithoutAnAPI()
+        let env = ProcessInfo.processInfo.environment
+        guard let access = env["FISHERS_ACCESS"], let refresh = env["FISHERS_REFRESH"] else {
+            throw XCTSkip("needs FISHERS_ACCESS and FISHERS_REFRESH, a signed-in member with a fixture")
+        }
+        launch(as: Account(access: access, refresh: refresh, email: ""))
+        let playing = app.buttons["Playing"]
+        let open = app.buttons["Open the match"]
+        // Asked once, of an account that has not been asked.
+        let skip = app.buttons["Skip for now"]
+        let either = NSPredicate { _, _ in
+            if skip.exists { skip.tap() }
+            return playing.exists || open.exists
+        }
+        wait(for: [expectation(for: either, evaluatedWith: nil)], timeout: 40)
+        capture(env["FISHERS_SHOT"] ?? "home")
+        if open.exists {
+            open.tap()
+            XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(open.waitForNonExistence(timeout: 10), "the match did not open")
+        }
+        if playing.exists {
+            playing.tap()
+            let chosen = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: playing)
+            wait(for: [chosen], timeout: 10)
+            capture("home-answered")
+        }
     }
 }

@@ -47,6 +47,8 @@ fun HomeScreen(
     actions: @Composable () -> Unit = {},
     /** "You owe £15.00" — drawn only when something is owed. */
     owed: @Composable () -> Unit = {},
+    /** The look with the painted scoreboard leads with the match, and drops the tile that says the same. */
+    matchFirst: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (state.isFirstLoad && state.isLoading) {
@@ -64,6 +66,8 @@ fun HomeScreen(
             style = MaterialTheme.typography.headlineSmall,
         )
 
+        matchFirst?.invoke()
+
         actions()
 
         owed()
@@ -75,11 +79,13 @@ fun HomeScreen(
 
         // A tile that could not load says so, rather than "none" — which, for
         // somebody in a club with no signal, would be a wrong fact.
-        Tile(t("rest.next_up")) {
-            when {
-                state.next != null -> NextFixture(state.next)
-                state.fixturesFailed -> CouldNotLoad(t("ld.could_not_load_your_fixtures"))
-                else -> Text(t("ev.nothing_in_the_diary"), style = MaterialTheme.typography.bodyMedium)
+        if (matchFirst == null) {
+            Tile(t("rest.next_up")) {
+                when {
+                    state.next != null -> NextFixture(state.next)
+                    state.fixturesFailed -> CouldNotLoad(t("ld.could_not_load_your_fixtures"))
+                    else -> Text(t("ev.nothing_in_the_diary"), style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
 
