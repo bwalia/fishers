@@ -24,7 +24,7 @@ struct GroupFeesView: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                 }
-                .buttonStyle(.borderedProminent)
+                .filledButton()
                 .tint(FishersTheme.pitch)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())

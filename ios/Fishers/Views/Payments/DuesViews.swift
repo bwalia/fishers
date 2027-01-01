@@ -118,7 +118,7 @@ struct DuesListView: View {
                                     .font(FishersTheme.headline)
                                     .frame(maxWidth: .infinity, minHeight: 52)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .filledButton()
                             .tint(FishersTheme.pitch)
                             .listRowBackground(Color.clear)
                             .listRowInsets(EdgeInsets())

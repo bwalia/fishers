@@ -228,7 +228,7 @@ struct GettingStartedSection: View {
                 .fill(step.done ? FishersTheme.pitch : FishersTheme.cream)
                 .overlay(Circle().strokeBorder(isCurrent || step.done ? FishersTheme.pitch : FishersTheme.hairline, lineWidth: 2))
             if step.done {
-                Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
+                Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(FishersTheme.onPitch)
             } else if isCurrent {
                 Text("\(number)").font(FishersTheme.caption).foregroundStyle(FishersTheme.pitch)
             } else {
@@ -284,6 +284,6 @@ struct GettingStartedSection: View {
                 .font(FishersTheme.headline)
                 .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
         }
-        .buttonStyle(.borderedProminent)
+        .filledButton()
     }
 }

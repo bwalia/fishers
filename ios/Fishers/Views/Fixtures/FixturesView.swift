@@ -314,7 +314,7 @@ struct FixturesListPane: View {
 
     private func guideLine(_ number: String, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Text(number).font(FishersTheme.caption).foregroundStyle(.white)
+            Text(number).font(FishersTheme.caption).foregroundStyle(FishersTheme.onPitch)
                 .frame(width: 22, height: 22).background(FishersTheme.pitch, in: Circle())
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(FishersTheme.headline)
@@ -572,7 +572,7 @@ struct ScheduleMatchSheet: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .filledButton()
                     .disabled(busy || missing != nil)
                     .listRowBackground(Color.clear)
                 } footer: {

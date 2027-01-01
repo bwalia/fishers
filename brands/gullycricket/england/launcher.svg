@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- Android. The phone cuts the shape, so the mark stays inside the middle
+       66 of 108. The same drawing is the themed icon: only its shape is used. -->
+  <path fill="#faf5e9" transform="translate(31.6 31.6) scale(.7)" d="M53.7 13.36A30 27 0 1 0 61.87 29.5H33V39H45.11A16.5 13.5 0 1 1 38.28 19.88Z"/>
+</svg>

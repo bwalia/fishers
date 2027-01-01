@@ -317,7 +317,7 @@ struct PayScreenView: View {
                             .font(.title3.weight(.bold))
                             .frame(maxWidth: .infinity, minHeight: 56)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .filledButton()
                         .tint(FishersTheme.pitch)
                     }
                     Button {

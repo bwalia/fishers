@@ -227,7 +227,11 @@ abstract class RustExec : Exec() {
 }
 
 val rustRoot = rootProject.file("../backend")
-val engineAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+//
+// `-PengineAbis=arm64-v8a` builds the one an emulator on this machine needs,
+// which is a third of the wait. Never for a release: every phone needs its own.
+val engineAbis = providers.gradleProperty("engineAbis").orNull?.split(",")
+    ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")
 
 /** Where cargo is, whether or not Gradle inherited a login shell's PATH. */
 fun cargoBin(name: String): String = listOf(
@@ -346,6 +350,12 @@ val brandTasks = listOf("fishers", "gullycricket").associateWith { brandId ->
                 "--android", "--out=${outputDir.get().asFile.absolutePath}",
             )
         }
+        // A look not out yet: see BRAND_THEME in tools/brand/index.mjs. Read
+        // here rather than left to be inherited, so turning it on or off
+        // rebuilds the resources.
+        val theme = providers.environmentVariable("BRAND_THEME").orElse("")
+        inputs.property("brandTheme", theme)
+        environment("BRAND_THEME", theme.get())
         inputs.file(rootProject.file("../brands/$brandId.yaml"))
         // The launcher icons come from here too, so a redrawn logo has to
         // invalidate this task — the yaml alone would not have changed.

@@ -156,7 +156,7 @@ struct CloseSeasonSection: View {
                 .font(FishersTheme.headline)
                 .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
             }
-            .buttonStyle(.borderedProminent)
+            .filledButton()
             .tint(FishersTheme.pitch)
             .disabled(busy)
             if busy { ProgressView().frame(maxWidth: .infinity) }

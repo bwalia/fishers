@@ -33,6 +33,7 @@ struct FishersApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        FishersTheme.registerFonts()
         FishersTheme.applyNavigationChrome()
     }
 

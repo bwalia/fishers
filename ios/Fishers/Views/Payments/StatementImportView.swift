@@ -199,7 +199,7 @@ struct StatementImportSheet: View {
             .font(.title3.weight(.bold))
             .frame(maxWidth: .infinity, minHeight: 56)
         }
-        .buttonStyle(.borderedProminent)
+        .filledButton()
         .tint(FishersTheme.pitch)
         .disabled(store.isWorking)
         .listRowBackground(Color.clear)

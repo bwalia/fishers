@@ -35,7 +35,7 @@ struct PendingInvitesSection: View {
                         } label: {
                             if busy == invite.id { ProgressView() } else { Text(t("le.accept")) }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .filledButton()
                         .controlSize(.small)
                         .disabled(busy != nil)
                     }

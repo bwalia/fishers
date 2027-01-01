@@ -97,7 +97,7 @@ struct ChatListView: View {
                 if conversation.unreadCount > 0 {
                     Text("\(conversation.unreadCount)")
                         .font(.caption2.bold())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(FishersTheme.onPitch)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(FishersTheme.accent, in: Capsule())

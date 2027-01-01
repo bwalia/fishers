@@ -89,7 +89,7 @@ struct ClubsTeamsView: View {
                             HStack(alignment: .top, spacing: 12) {
                                 Text("\(index + 1)")
                                     .font(FishersTheme.caption)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(FishersTheme.onPitch)
                                     .frame(width: 24, height: 24)
                                     .background(FishersTheme.pitch, in: Circle())
                                 VStack(alignment: .leading, spacing: 2) {
@@ -208,7 +208,7 @@ struct ClubsTeamsView: View {
                         Label(t("cl.start_a_club"), systemImage: "plus")
                             .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .filledButton()
                 }
                 .padding(12)
                 .background(FishersTheme.raised, in: RoundedRectangle(cornerRadius: 12))
@@ -344,7 +344,7 @@ struct ClubCrest: View {
         switch tone {
         case 1: return FishersTheme.accent600
         case 2: return FishersTheme.primary900
-        default: return FishersTheme.pitch
+        default: return FishersTheme.isEngland ? FishersTheme.primary700 : FishersTheme.pitch
         }
     }
 
@@ -595,7 +595,7 @@ struct ClubDetailView: View {
                             .font(FishersTheme.headline)
                             .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .filledButton()
                     .tint(FishersTheme.pitch)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())

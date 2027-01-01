@@ -8,7 +8,7 @@ import { validate } from "../src/schema.mjs";
 import { parse as parseYaml } from "yaml";
 import { webAssets, webFiles } from "../src/targets/web.mjs";
 import { androidFiles } from "../src/targets/android.mjs";
-import { iosFiles } from "../src/targets/ios.mjs";
+import { iosFiles, iosStale } from "../src/targets/ios.mjs";
 import { wslproxyFiles } from "../src/targets/wslproxy.mjs";
 import {
   dnsHostsFor,
@@ -916,4 +916,47 @@ test("the committed gullycricket specs, rule included, are what the generator wr
   for (const file of wslproxyFiles(gully, repoRoot)) {
     assert.equal(readFileSync(file.path, "utf8"), file.contents, `${file.path} is stale: run brand generate gullycricket --wslproxy`);
   }
+});
+
+// ---- the look, in the apps ----
+
+const inApp = (files) => Object.fromEntries(files.map((f) => [f.path.replace(/^\/out\//, ""), f.contents]));
+
+test("without the look an app gets no fonts, no adaptive icon and no new colours", () => {
+  for (const id of listBrands(repoRoot)) {
+    const brand = loadBrand(repoRoot, id);
+    const android = Object.keys(inApp(androidFiles(brand, repoRoot, "/out")));
+    assert.deepEqual(android.filter((p) => /^(font|raw|drawable|mipmap-anydpi|values-night)/.test(p)), [], id);
+    const ios = inApp(iosFiles(brand, repoRoot, "/out"));
+    assert.deepEqual(Object.keys(ios).filter((p) => /Fonts|dark|tinted/i.test(p)), [], id);
+    assert.match(ios["Brand.generated.swift"], /static let name = ""/, id);
+  }
+});
+
+test("with the look both apps get the same three fonts, whole", () => {
+  const brand = loadBrand(repoRoot, "gullycricket", "england");
+  const android = inApp(androidFiles(brand, repoRoot, "/out"));
+  const ios = inApp(iosFiles(brand, repoRoot, "/out"));
+  for (const [role, { file }] of Object.entries(brand.type.app)) {
+    const font = readFileSync(join(repoRoot, file));
+    assert.equal(font.readUInt32BE(0), 0x00010000, `${file} is not a TrueType font`);
+    assert.ok(font.equals(android[`font/brand_${role.toLowerCase()}.ttf`]), `android ${role}`);
+    assert.ok(font.equals(ios[`Fonts/${file.split("/").pop()}`]), `ios ${role}`);
+  }
+});
+
+test("with the look the phone can cut and tint the icon, and opens on the page colour", () => {
+  const brand = loadBrand(repoRoot, "gullycricket", "england");
+  const android = inApp(androidFiles(brand, repoRoot, "/out"));
+  assert.match(android["mipmap-anydpi-v26/ic_launcher.xml"], /<monochrome /);
+  assert.ok(android["values/brand_window.xml"].includes(brand.source.surface));
+  assert.ok(android["values-night/brand_window.xml"].includes(brand.dark.bg));
+  const ios = inApp(iosFiles(brand, repoRoot, "/out"));
+  const icon = JSON.parse(ios["Assets.xcassets/AppIcon.appiconset/Contents.json"]);
+  assert.deepEqual(icon.images.map((i) => i.appearances?.[0].value ?? "any").sort(), ["any", "dark", "tinted"]);
+  for (const { filename } of icon.images) assert.ok(ios[`Assets.xcassets/AppIcon.appiconset/${filename}`], filename);
+});
+
+test("going back to a brand without the look clears the fonts it left", () => {
+  assert.deepEqual(iosStale(repoRoot, "/out"), ["/out/Fonts"]);
 });

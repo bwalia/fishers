@@ -159,7 +159,7 @@ struct AuthView: View {
                             .frame(maxWidth: .infinity)
                             .frame(minHeight: FishersTheme.minTap)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .filledButton()
                         .controlSize(.large)
                         .disabled(session.isLoading || !canSubmit)
 

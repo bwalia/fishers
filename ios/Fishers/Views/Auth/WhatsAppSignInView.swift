@@ -112,7 +112,7 @@ struct WhatsAppSignInSheet: View {
             .font(FishersTheme.headline)
             .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
         }
-        .buttonStyle(.borderedProminent)
+        .filledButton()
         .disabled(!enabled)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())

@@ -130,7 +130,7 @@ private struct AlertCard: View {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: alert.icon)
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(FishersTheme.onPitch)
                         .frame(width: 34, height: 34)
                         .background(FishersTheme.pitch, in: Circle())
                     VStack(alignment: .leading, spacing: 2) {

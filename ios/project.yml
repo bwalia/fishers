@@ -137,7 +137,10 @@ targets:
         FishersLANWebBaseURL: "$(FISHERS_LAN_WEB_BASE_URL)"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        UILaunchScreen: {}
+        # The brand's page colour, so a start from cold does not flash white into
+        # a cream or a dark page. Written by tools/brand.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         # Skip the export-compliance wait on every TestFlight upload. It has to
         # live here, not only in Info.plist: this target sets
         # GENERATE_INFOPLIST_FILE: false and xcodegen rewrites the file from

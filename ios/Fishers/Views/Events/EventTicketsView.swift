@@ -94,7 +94,7 @@ struct EventTicketsView: View {
                                 Text(busy == "book" ? t("ev.booking_ellipsis") : t("ev.book_n_places", count: 1 + guests, vars: ["n": 1 + guests]))
                                     .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .filledButton()
                             .disabled(busy != nil)
                         }
                     } header: {

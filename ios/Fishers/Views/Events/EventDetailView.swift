@@ -93,7 +93,7 @@ struct EventDetailView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 6)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .filledButton()
                         .tint(FishersTheme.accent)
                     }
                 } else {
@@ -259,7 +259,7 @@ struct EventDetailView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .filledButton()
                     .tint(FishersTheme.pitch)
                     .accessibilityLabel(scoringButtonTitle)
                 } else if existingCricket == nil && !hasLocalMatch {
@@ -315,7 +315,7 @@ struct EventDetailView: View {
                 if me.state != .confirmed {
                     HStack {
                         Button(t("ev.im_playing")) { Task { await respond(true) } }
-                            .buttonStyle(.borderedProminent)
+                            .filledButton()
                             .tint(FishersTheme.available)
                         Button(t("ev.cant_make_it")) { Task { await respond(false) } }
                             .buttonStyle(.bordered)

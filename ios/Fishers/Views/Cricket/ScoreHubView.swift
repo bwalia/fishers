@@ -92,7 +92,7 @@ struct ScoreHubPane: View {
                                 .font(FishersTheme.headline)
                                 .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .filledButton()
                         .tint(FishersTheme.pitch)
                     }
                     .padding(.vertical, 4)
@@ -511,7 +511,7 @@ struct QuickMatchSheet: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: FishersTheme.minTap)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .filledButton()
                     .tint(FishersTheme.pitch)
                     .disabled(busy || missing != nil)
                     .listRowBackground(Color.clear)

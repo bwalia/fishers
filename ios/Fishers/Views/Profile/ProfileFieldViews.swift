@@ -91,7 +91,7 @@ struct ProfileErrorBanner: View {
     var body: some View {
         Label(message, systemImage: "exclamationmark.triangle.fill")
             .font(.footnote)
-            .foregroundStyle(.white)
+            .foregroundStyle(FishersTheme.onPitch)
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(FishersTheme.unavailable, in: RoundedRectangle(cornerRadius: 10))

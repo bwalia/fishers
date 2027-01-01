@@ -38,10 +38,13 @@ enum FishersTheme {
     static let accent600 = Brand.Ramp.accent600
     static let accent700 = Brand.Ramp.accent700
 
-    /// Not the brand's. A cricket ball is red whoever ships the app, and so is
-    /// an error, so these stay put where the palette above moves.
-    static let red600 = Color(hex: 0xB3402F)
-    static let red500 = Color(hex: 0xC8533F)
+    /// A cricket ball is red whoever ships the app, and so is an error. Shared
+    /// by every brand that does not set a red of its own.
+    static let red600 = Brand.Look.alert
+    static let red500 = Brand.Look.alertDark
+
+    /// Whether this build has the look with the painted scoreboard.
+    static let isEngland = Brand.Look.name == "england"
 
     // MARK: Semantic
 
@@ -60,14 +63,25 @@ enum FishersTheme {
     static let unavailable = Color(light: red600, dark: red500)
 
     /// The seam on a cricket ball.
-    static let seam = red600
+    static let seam = isEngland ? Color(light: red600, dark: red500) : red600
+    static let onSeam = Color(light: .white, dark: isEngland ? Brand.Look.onAlertDark : .white)
 
     /// Boundary colours, the same two the web uses, so blue and orange mean
     /// the same thing on a phone as on the dashboard — and so a four and a six
     /// are told apart at a glance instead of both reading as pitch green.
     /// Far enough apart for the common kinds of colour blindness.
-    static let four = Color(red: 0.184, green: 0.502, blue: 0.929)
-    static let six = Color(red: 0.949, green: 0.443, blue: 0.110)
+    ///
+    /// The painted scoreboard has one boundary colour and lets the figure tell
+    /// a four from a six.
+    static let four = isEngland ? pitch : Color(red: 0.184, green: 0.502, blue: 0.929)
+    static let six = isEngland ? pitch : Color(red: 0.949, green: 0.443, blue: 0.110)
+    /// Words on the brand's own colour, which is pale on a dark page.
+    static let onPitch = Color(light: .white, dark: isEngland ? Brand.Dark.onPrimary : .white)
+
+    /// The painted board itself: dark by day and by night.
+    static let board = Color(light: primary600, dark: primary700)
+    /// The edge of a scoring key, strong enough to find in the sun.
+    static let keyEdge = Color(light: Brand.Ramp.ink500, dark: Brand.Dark.fgMuted)
 
     static let ink = Color.primary
     static let muted = Color.secondary
@@ -77,27 +91,38 @@ enum FishersTheme {
     static let mist = Color(light: paper, dark: Brand.Dark.bg)
     static let cream = Color(light: .white, dark: Brand.Dark.surface)
     /// One step raised from a card — chips, wells, table stripes.
-    ///
-    /// These two light greys are the only colours here the brand file cannot
-    /// answer for: it carries a `dark:` block but no light surfaces beyond the
-    /// paper itself. They are a shade off against a warm-cream brand and
-    /// nowhere near wrong. Give `brands/<id>.yaml` a `light:` block when one
-    /// of them starts to show.
-    static let raised = Color(light: Color(hex: 0xF1EFE6), dark: Brand.Dark.surface2)
-    static let hairline = Color(light: Color(hex: 0xE0DED1), dark: Brand.Dark.border)
+    static let raised = Color(light: Brand.Look.raised, dark: Brand.Dark.surface2)
+    static let hairline = Color(light: Brand.Look.hairline, dark: Brand.Dark.border)
 
     // MARK: Type — semantic Dynamic Type + deliberate SF designs
 
     /// Wordmark — SF Rounded, heavy (Apple brand moments).
-    static let brand = Font.system(.largeTitle, design: .rounded).weight(.heavy)
-    static let brandInline = Font.system(.title2, design: .rounded).weight(.heavy)
+    static let brand = own(Brand.Look.heading, 34, .largeTitle)
+        ?? Font.system(.largeTitle, design: .rounded).weight(.heavy)
+    static let brandInline = own(Brand.Look.heading, 22, .title2)
+        ?? Font.system(.title2, design: .rounded).weight(.heavy)
 
     /// Screen / section titles — SF Text.
     static let display = Font.system(.largeTitle, design: .default).weight(.bold)
-    static let title = Font.system(.title2, design: .default).weight(.bold)
+    static let title = own(Brand.Look.heading, 22, .title2)
+        ?? Font.system(.title2, design: .default).weight(.bold)
 
     /// Fixture / content titles — New York (readable, distinct from chrome).
-    static let contentTitle = Font.system(.title3, design: .serif).weight(.semibold)
+    static let contentTitle = own(Brand.Look.heading, 19, .title3)
+        ?? Font.system(.title3, design: .serif).weight(.semibold)
+
+    /// A font of the brand's own, growing with the reader's text size like
+    /// every other. Nil when the brand has none.
+    private static func own(_ name: String?, _ size: CGFloat, _ style: Font.TextStyle) -> Font? {
+        name.map { .custom($0, size: size, relativeTo: style) }
+    }
+
+    /// Painted figures for a scoreboard. Never a heading face: a score is read
+    /// at arm's length in the sun.
+    static func plate(_ size: CGFloat, relativeTo style: Font.TextStyle = .largeTitle) -> Font {
+        own(Brand.Look.figure, size, style)
+            ?? .system(size: size, weight: .bold, design: .rounded).monospacedDigit()
+    }
 
     /// A score, an average, a shirt number. Monospaced digits so a column does
     /// not jitter as the number changes.
@@ -119,12 +144,25 @@ enum FishersTheme {
     static let space3: CGFloat = 24
     static let space4: CGFloat = 32
     static let minTap: CGFloat = 44
-    static let corner: CGFloat = 14
+    static let corner: CGFloat = Brand.Look.corner
+
+    /// Before anything is drawn: a font that is not registered is quietly
+    /// replaced by the phone's, and nothing says so.
+    static func registerFonts() {
+        for file in Brand.Look.fontFiles {
+            guard let url = Bundle.main.url(forResource: file, withExtension: "ttf") else {
+                assertionFailure("\(file).ttf is not in the app")
+                continue
+            }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
 
     /// Apply once at launch so bars sit in the club's cream rather than the
     /// system grey, in both appearances.
     static func applyNavigationChrome() {
-        let large = UIFont.systemFont(ofSize: 34, weight: .bold)
+        let large = Brand.Look.headingLarge.flatMap { UIFont(name: $0, size: 34) }
+            ?? UIFont.systemFont(ofSize: 34, weight: .bold)
         let inline = UIFont.systemFont(ofSize: 17, weight: .semibold)
         let paper = UIColor(mist)
 
@@ -177,7 +215,23 @@ extension Color {
     }
 }
 
+/// The filled button. iOS writes on it in white whatever it is filled with, which
+/// a brand whose dark-page colour is a pale one cannot use.
+private struct FilledButton: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        if FishersTheme.isEngland && isEnabled {
+            content.buttonStyle(.borderedProminent).foregroundStyle(FishersTheme.onPitch)
+        } else {
+            content.buttonStyle(.borderedProminent)
+        }
+    }
+}
+
 extension View {
+    func filledButton() -> some View { modifier(FilledButton()) }
+
     func fishersBody() -> some View {
         font(FishersTheme.body)
             .foregroundStyle(.primary)
@@ -215,6 +269,12 @@ extension View {
     func fishersList() -> some View {
         scrollContentBackground(.hidden)
             .background(FishersTheme.mist.ignoresSafeArea())
+    }
+
+    /// The same, on the screens where only the newer look asks for it.
+    @ViewBuilder
+    func lookList() -> some View {
+        if FishersTheme.isEngland { fishersList() } else { self }
     }
 
     /// A card in the club's palette: cream paper, a hairline, a soft lift.
