@@ -6314,7 +6314,6 @@ export const pa: Dict = {
   // MARK: The England look: leaving the scoring screen. Punjabi is a draft.
   "eng.leave_scoring": "ਸਕੋਰਿੰਗ ਛੱਡਣੀ ਹੈ? ਹੁਣ ਤੱਕ ਦੀ ਹਰ ਗੇਂਦ ਸੇਵ ਹੈ।",
   // MARK: Taking a ball back. Punjabi is a draft until a native speaker signs it off.
-  "sc.undo_needs_signal": "ਇਸ ਡਿਵਾਈਸ 'ਤੇ ਅਜੇ ਪੂਰਾ ਮੈਚ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਸਿਗਨਲ ਤੋਂ ਬਿਨਾਂ ਗੇਂਦ ਵਾਪਸ ਨਹੀਂ ਹੋ ਸਕਦੀ। ਆਨਲਾਈਨ ਹੋਣ 'ਤੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
 
   // MARK: Gully Cricket England: the scoring screen on a phone
   "eng.leave": "ਸਕੋਰਿੰਗ ਛੱਡੋ",
