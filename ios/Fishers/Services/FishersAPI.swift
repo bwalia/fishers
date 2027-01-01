@@ -972,12 +972,37 @@ enum FishersAPI {
     }
 
     /// Whether the club takes card payments through its own Stripe account.
-    /// Read only: connecting, finishing and disconnecting happen on the
-    /// website, never in the app. A 404 from an API older than Stripe Connect;
-    /// callers use `try?` and simply leave the row out.
+    /// A 404 from an API older than Stripe Connect; callers use `try?` and
+    /// simply leave the row out.
     static func clubStripe(clubId: UUID) async throws -> ClubStripeStatus {
         try await NetworkService.shared.request(
             "GET", path: "/clubs/\(clubId.uuidString)/stripe"
+        )
+    }
+
+    /// Secretary only, checked by the server (403 for anyone else). Opens the
+    /// club's own Stripe account if it has none and answers with Stripe's
+    /// onboarding page. No `return_to`: Stripe sends the secretary back to the
+    /// brand's own website, and the app asks again when it is in front.
+    static func connectClubStripe(clubId: UUID) async throws -> StripeOnboardingLink {
+        try await NetworkService.shared.request(
+            "POST", path: "/clubs/\(clubId.uuidString)/stripe/connect",
+            body: [String: String]()
+        )
+    }
+
+    /// Secretary only: ask Stripe how the club's account is now.
+    static func refreshClubStripe(clubId: UUID) async throws -> ClubStripeStatus {
+        try await NetworkService.shared.request(
+            "POST", path: "/clubs/\(clubId.uuidString)/stripe/refresh"
+        )
+    }
+
+    /// Secretary only: stop taking cards into the club's account. Every
+    /// officer is told, and it goes in the club's payment audit trail.
+    static func disconnectClubStripe(clubId: UUID) async throws -> ClubStripeStatus {
+        try await NetworkService.shared.request(
+            "POST", path: "/clubs/\(clubId.uuidString)/stripe/disconnect"
         )
     }
 

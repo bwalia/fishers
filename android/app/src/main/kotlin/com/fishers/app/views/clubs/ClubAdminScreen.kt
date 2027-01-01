@@ -1,5 +1,7 @@
 package com.fishers.app.views.clubs
 
+import android.content.Intent
+import android.net.Uri
 import com.fishers.app.views.components.ButtonLabel
 import com.fishers.app.views.components.ButtonRow
 import androidx.compose.foundation.background
@@ -68,6 +70,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fishers.app.R
 import com.fishers.app.clubs.ClubAdminState
@@ -77,7 +80,9 @@ import com.fishers.app.clubs.ClubDetailViewModel
 import com.fishers.app.clubs.ClubMemberDetail
 import com.fishers.app.clubs.ClubPlan
 import com.fishers.app.clubs.ClubStripe
+import com.fishers.app.clubs.StripeAction
 import com.fishers.app.clubs.StripeLink
+import com.fishers.app.clubs.stripeAppNote
 import com.fishers.app.clubs.stripeManageNote
 import com.fishers.app.clubs.ClubSettings
 import com.fishers.app.clubs.RoleChoice
@@ -124,6 +129,21 @@ internal fun ManageClubPage(clubId: String, clubName: String, startAdding: Boole
     }
     LaunchedEffect(state.changed) { if (state.changed > 0) detail.load() }
 
+    // The secretary's Stripe page opens in the browser: Stripe's own page, so
+    // the app never sees what is typed. Never a payment page (plan §4.6).
+    val context = LocalContext.current
+    LaunchedEffect(state.stripeOnboarding) {
+        val url = state.stripeOnboarding ?: return@LaunchedEffect
+        admin.stripeOpened()
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+    // Back from the browser (or anywhere): ask Stripe again, so "needs
+    // details" turns to "connected" without a pull to refresh.
+    LifecycleResumeEffect(clubId) {
+        admin.refreshStripe()
+        onPauseOrDispose {}
+    }
+
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var adding by rememberSaveable { mutableStateOf(startAdding) }
     var editing by remember { mutableStateOf<ClubMemberDetail?>(null) }
@@ -161,6 +181,9 @@ internal fun ManageClubPage(clubId: String, clubName: String, startAdding: Boole
                 canManage = state.canManage,
                 plan = state.plan,
                 stripe = state.stripe,
+                stripeBusy = state.stripeBusy,
+                onConnectStripe = admin::connectStripe,
+                onDisconnectStripe = admin::disconnectStripe,
                 onAdd = { adding = true },
                 onOpen = { nav.push(PlayerProfileRoute(it.userId, it.name)) },
                 onRole = { editing = it },
@@ -223,6 +246,9 @@ private fun RosterTab(
     canManage: Boolean,
     plan: ClubPlan?,
     stripe: ClubStripe?,
+    stripeBusy: Boolean,
+    onConnectStripe: () -> Unit,
+    onDisconnectStripe: () -> Unit,
     onAdd: () -> Unit,
     onOpen: (ClubMemberDetail) -> Unit,
     onRole: (ClubMemberDetail) -> Unit,
@@ -262,7 +288,7 @@ private fun RosterTab(
         // Only once the server has answered, and only for whoever it answers:
         // an older API says 404 and there is simply no row.
         if (stripe?.shown == true) {
-            item { CardPaymentsCard(stripe) }
+            item { CardPaymentsCard(stripe, stripeBusy, onConnectStripe, onDisconnectStripe) }
         }
         roster.error?.let { item { ErrorLine(it) } }
 
@@ -494,14 +520,33 @@ private fun PlanCard(plan: ClubPlan) {
 }
 
 /**
- * Whether the club's card payments go into its own Stripe account, and
- * nothing to tap. Payments and connecting Stripe are on the website only
- * (docs/STRIPE_CARD_PAYMENTS_PLAN.md §2 rule 1), so this says where, in plain
- * words, and opens nothing.
+ * Whether the club's card payments go into its own Stripe account. Everyone
+ * reads it; only the secretary ([ClubStripe.canManage], from the server, which
+ * checks again on every call) gets Connect, Finish setup and Disconnect
+ * (docs/STRIPE_CARD_PAYMENTS_PLAN.md §4.6). Players never pay in the app.
  */
 @Composable
-private fun CardPaymentsCard(stripe: ClubStripe) {
+private fun CardPaymentsCard(
+    stripe: ClubStripe,
+    busy: Boolean,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
     val host = stringResource(R.string.brand_api_host)
+    var confirmDisconnect by remember { mutableStateOf(false) }
+    if (confirmDisconnect) {
+        AlertDialog(
+            onDismissRequest = { confirmDisconnect = false },
+            text = { Text(t("cardpay.disconnect_confirm")) },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirmDisconnect = false; onDisconnect() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(t("cardpay.disconnect")) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(t("cardpay.keep")) } },
+        )
+    }
     Card(
         Modifier.fillMaxWidth().padding(top = 8.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -521,7 +566,35 @@ private fun CardPaymentsCard(stripe: ClubStripe) {
                     },
                 )
             }
-            Hint(stripeManageNote(host))
+            if (stripe.canManage && stripe.link == StripeLink.NeedsDetails) {
+                Hint(t("cardpay.needs_details_help"))
+            }
+            stripe.secretaryActions.forEach { action ->
+                when (action) {
+                    StripeAction.Connect, StripeAction.FinishSetup -> Button(
+                        onClick = onConnect,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(t(if (action == StripeAction.Connect) "cardpay.connect" else "cardpay.finish_setup"))
+                    }
+                    StripeAction.Disconnect -> OutlinedButton(
+                        onClick = { confirmDisconnect = true },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(t("cardpay.disconnect"), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            if (busy) CircularProgressIndicator(Modifier.size(24.dp))
+            Hint(
+                when {
+                    stripe.canManage && stripe.platformCards -> stripeAppNote(host)
+                    stripe.canManage -> t("cardpay.platform_off")
+                    else -> stripeManageNote(host)
+                }
+            )
         }
     }
 }

@@ -17,6 +17,10 @@ open class FakeClubsApi : ClubsApi {
     override suspend fun myRole(clubId: String): ClubRoleInfo = error("myRole not expected")
     override suspend fun plan(clubId: String): ClubPlan = error("plan not expected")
     override suspend fun stripe(clubId: String): ClubStripe = error("stripe not expected")
+    override suspend fun connectStripe(clubId: String, body: StripeConnectBody): StripeOnboardingLink =
+        error("connectStripe not expected")
+    override suspend fun refreshStripe(clubId: String): ClubStripe = error("refreshStripe not expected")
+    override suspend fun disconnectStripe(clubId: String): ClubStripe = error("disconnectStripe not expected")
     override suspend fun sports(): OfferedSports = error("sports not expected")
     override suspend fun teams(clubId: String): List<Team> = error("teams not expected")
     override suspend fun createTeam(clubId: String, body: CreateTeamBody): Team = error("createTeam not expected")

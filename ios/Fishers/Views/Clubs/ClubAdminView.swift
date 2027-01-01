@@ -62,7 +62,7 @@ struct ClubAdminView: View {
                 canInvite: role?.permissions.contains("invite_to_club") ?? false,
                 startAdding: startAdding
             )
-            case .settings: PolicyForm(store: store, canManage: isSecretary, plan: plan, stripe: stripe)
+            case .settings: PolicyForm(store: store, canManage: isSecretary, plan: plan, clubId: club.id, stripe: $stripe)
             case .fees: FeesList(store: store, canChase: role?.isCaptain ?? false)
             case .payments: ClubPaymentsView(store: money)
             }
@@ -458,7 +458,8 @@ private struct PolicyForm: View {
     @ObservedObject var store: ClubAdminStore
     let canManage: Bool
     let plan: ClubPlan?
-    let stripe: ClubStripeStatus?
+    let clubId: UUID
+    @Binding var stripe: ClubStripeStatus?
 
     var body: some View {
         Form {
@@ -476,18 +477,11 @@ private struct PolicyForm: View {
                 }
             }
 
-            // Status only, like the plan above. Connecting the club's Stripe
-            // account, and every payment it takes, happens on the website:
-            // the app never takes payment, so no button and no link.
-            if let stripe {
-                Section {
-                    Text(stripe.statusLine)
-                        .foregroundStyle(stripeColour(stripe.state))
-                } header: {
-                    Text(t("stripe.title"))
-                } footer: {
-                    Text(t("stripe.manage_on_web", vars: ["host": PaymentWebsite.host]))
-                }
+            // Everyone reads the status. Only the secretary (the server's
+            // `can_manage`) gets Connect / Finish / Disconnect, which open
+            // Stripe's own page in the browser. Players still never pay here.
+            if let current = stripe {
+                ClubStripeSection(clubId: clubId, status: current, stripe: $stripe)
             }
 
             if let settings = store.settings {
@@ -543,17 +537,6 @@ private struct PolicyForm: View {
             }
         }
         .disabled(!canManage || store.isSaving)
-    }
-
-    /// The website's green, amber and grey, in the app's own palette: pitch
-    /// for connected, the "maybe" amber for a job left to finish, and plain
-    /// secondary for nothing set up. The words always say it too.
-    private func stripeColour(_ state: ClubStripeStatus.State) -> Color {
-        switch state {
-        case .connected: return FishersTheme.pitch
-        case .needsDetails: return FishersTheme.maybe
-        case .notConnected: return .secondary
-        }
     }
 
     private var autonomy: Binding<SelectionAutonomy> {
@@ -640,4 +623,132 @@ private struct FeesList: View {
         }
         .listStyle(.insetGrouped)
     }
+}
+
+// MARK: - Card payments (Stripe Connect)
+
+/// The club's card payments row. Status for everyone; for the secretary, the
+/// buttons that set the club's own Stripe account up on Stripe's page.
+///
+/// The server decides who is the secretary (`can_manage`) and checks it again
+/// on every call, so a button drawn by mistake still gets a 403.
+private struct ClubStripeSection: View {
+    let clubId: UUID
+    let status: ClubStripeStatus
+    @Binding var stripe: ClubStripeStatus?
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var onboarding: StripeOnboardingLink?
+    @State private var busy = false
+    @State private var confirmDisconnect = false
+    @State private var failure: String?
+
+    var body: some View {
+        Section {
+            Text(status.statusLine)
+                .foregroundStyle(colour(status.state))
+            if status.canManage, status.state == .needsDetails {
+                Text(t("cardpay.needs_details_help"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(status.secretaryActions, id: \.self) { action in
+                button(for: action)
+            }
+            if busy { ProgressView() }
+            if let failure {
+                Text(failure).font(.caption).foregroundStyle(.red)
+            }
+        } header: {
+            Text(t("stripe.title"))
+        } footer: {
+            footer
+        }
+        .disabled(busy)
+        .sheet(item: $onboarding, onDismiss: { Task { await refresh() } }) { link in
+            SafariView(url: link.url).ignoresSafeArea()
+        }
+        .confirmationDialog(
+            t("cardpay.disconnect_confirm"),
+            isPresented: $confirmDisconnect,
+            titleVisibility: .visible
+        ) {
+            Button(t("cardpay.disconnect"), role: .destructive) {
+                Task { await disconnect() }
+            }
+            Button(t("cardpay.keep"), role: .cancel) {}
+        }
+        // Back from the browser (or from another app): ask Stripe again, so
+        // "needs details" turns to "connected" without pulling to refresh.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, status.canManage, status.state != .notConnected {
+                Task { await refresh() }
+            }
+        }
+    }
+
+    @ViewBuilder private var footer: some View {
+        if status.canManage, status.platformCards {
+            Text(t("cardpay.app_opens_stripe", vars: ["host": PaymentWebsite.host]))
+        } else if status.canManage {
+            Text(t("cardpay.platform_off"))
+        } else {
+            Text(t("cardpay.secretary_only"))
+        }
+    }
+
+    @ViewBuilder private func button(for action: ClubStripeStatus.Action) -> some View {
+        switch action {
+        case .connect:
+            Button(t("cardpay.connect")) { Task { await connect() } }
+        case .finishSetup:
+            Button(t("cardpay.finish_setup")) { Task { await connect() } }
+        case .disconnect:
+            Button(t("cardpay.disconnect"), role: .destructive) { confirmDisconnect = true }
+        }
+    }
+
+    private func connect() async {
+        busy = true
+        failure = nil
+        defer { busy = false }
+        do {
+            onboarding = try await FishersAPI.connectClubStripe(clubId: clubId)
+        } catch {
+            failure = t("cardpay.could_not_connect")
+        }
+    }
+
+    private func refresh() async {
+        guard status.canManage else { return }
+        if let now = try? await FishersAPI.refreshClubStripe(clubId: clubId) {
+            stripe = now
+        }
+    }
+
+    private func disconnect() async {
+        busy = true
+        failure = nil
+        defer { busy = false }
+        do {
+            stripe = try await FishersAPI.disconnectClubStripe(clubId: clubId)
+        } catch {
+            failure = t("cardpay.could_not_disconnect")
+        }
+    }
+
+    /// The website's green, amber and grey, in the app's own palette: pitch
+    /// for connected, the "maybe" amber for a job left to finish, and plain
+    /// secondary for nothing set up. The words always say it too.
+    private func colour(_ state: ClubStripeStatus.State) -> Color {
+        switch state {
+        case .connected: return FishersTheme.pitch
+        case .needsDetails: return FishersTheme.maybe
+        case .notConnected: return .secondary
+        }
+    }
+}
+
+extension StripeOnboardingLink: Identifiable {
+    var id: URL { url }
 }

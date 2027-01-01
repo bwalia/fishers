@@ -383,6 +383,114 @@ class ClubAdminTest {
         assertEquals("Manage card payments on fishers.cloud.", stripeManageNote("www.fishers.cloud"))
     }
 
+    // ---- the secretary sets the club's Stripe up from the app (plan §4.6) ----
+
+    @Test
+    fun `only the secretary gets Stripe buttons`() {
+        for (state in listOf("not_connected", "needs_details", "connected")) {
+            val member = ClubStripe(state = state, platformCards = true, canManage = false)
+            assertEquals("a member got buttons when $state", emptyList<StripeAction>(), member.secretaryActions)
+        }
+        fun secretary(state: String) = ClubStripe(state = state, platformCards = true, canManage = true).secretaryActions
+        assertEquals(listOf(StripeAction.Connect), secretary("not_connected"))
+        assertEquals(listOf(StripeAction.FinishSetup, StripeAction.Disconnect), secretary("needs_details"))
+        assertEquals(listOf(StripeAction.Disconnect), secretary("connected"))
+        // No cards on this server: connecting would only be refused.
+        assertEquals(emptyList<StripeAction>(), ClubStripe(state = "not_connected", canManage = true).secretaryActions)
+        // A state this build doesn't know: no buttons.
+        assertEquals(emptyList<StripeAction>(), ClubStripe(state = "restricted", platformCards = true, canManage = true).secretaryActions)
+        // An older server that doesn't say: not the secretary.
+        assertFalse(Json { ignoreUnknownKeys = true }.decodeFromString<ClubStripe>("""{"state":"connected","platform_cards":true}""").canManage)
+    }
+
+    @Test
+    fun `connecting hands Stripe's page to the browser once`() = runTest(dispatcher.scheduler) {
+        val model = ClubAdminViewModel(object : Admin() {
+            override suspend fun stripe(clubId: String) = ClubStripe(state = "not_connected", platformCards = true, canManage = true)
+            override suspend fun connectStripe(clubId: String, body: StripeConnectBody): StripeOnboardingLink {
+                assertEquals("c1", clubId)
+                return StripeOnboardingLink("https://connect.stripe.com/setup/s/acct_1/abc")
+            }
+        }, "c1", "https://x")
+        model.load()
+        advanceUntilIdle()
+        model.connectStripe()
+        advanceUntilIdle()
+        assertEquals("https://connect.stripe.com/setup/s/acct_1/abc", model.state.value.stripeOnboarding)
+        assertFalse(model.state.value.stripeBusy)
+        model.stripeOpened()
+        assertNull(model.state.value.stripeOnboarding)
+    }
+
+    /** The app sends no `return_to`: the server sends the secretary back to the brand's own site. */
+    @Test
+    fun `the connect body is empty`() {
+        assertEquals("{}", Json.encodeToString(StripeConnectBody.serializer(), StripeConnectBody()))
+    }
+
+    @Test
+    fun `a refused connect says so and opens nothing`() = runTest(dispatcher.scheduler) {
+        val model = ClubAdminViewModel(object : Admin() {
+            override suspend fun connectStripe(clubId: String, body: StripeConnectBody): StripeOnboardingLink =
+                throw refused(403, "Member cannot manage_members")
+        }, "c1", "https://x")
+        model.connectStripe()
+        advanceUntilIdle()
+        assertNull(model.state.value.stripeOnboarding)
+        assertEquals("Could not open Stripe. Try again.", model.state.value.error)
+    }
+
+    @Test
+    fun `disconnecting shows what the server says now`() = runTest(dispatcher.scheduler) {
+        val model = ClubAdminViewModel(object : Admin() {
+            override suspend fun stripe(clubId: String) = ClubStripe(state = "connected", platformCards = true, canManage = true)
+            override suspend fun disconnectStripe(clubId: String) = ClubStripe(state = "not_connected", platformCards = true, canManage = true)
+        }, "c1", "https://x")
+        model.load()
+        advanceUntilIdle()
+        model.disconnectStripe()
+        advanceUntilIdle()
+        assertEquals(StripeLink.NotConnected, model.state.value.stripe?.link)
+    }
+
+    @Test
+    fun `coming back asks Stripe again for the secretary only`() = runTest(dispatcher.scheduler) {
+        var asked = 0
+        fun model(canManage: Boolean, state: String) = ClubAdminViewModel(object : Admin() {
+            override suspend fun stripe(clubId: String) = ClubStripe(state = state, platformCards = true, canManage = canManage)
+            override suspend fun refreshStripe(clubId: String): ClubStripe {
+                asked++
+                return ClubStripe(state = "connected", platformCards = true, canManage = true)
+            }
+        }, "c1", "https://x")
+
+        val secretary = model(canManage = true, state = "needs_details")
+        secretary.load(); advanceUntilIdle()
+        secretary.refreshStripe(); advanceUntilIdle()
+        assertEquals(1, asked)
+        assertEquals(StripeLink.Connected, secretary.state.value.stripe?.link)
+
+        val member = model(canManage = false, state = "needs_details")
+        member.load(); advanceUntilIdle()
+        member.refreshStripe(); advanceUntilIdle()
+        assertEquals("a member never calls refresh", 1, asked)
+
+        // Nothing connected yet: nothing to ask Stripe about.
+        val fresh = model(canManage = true, state = "not_connected")
+        fresh.load(); advanceUntilIdle()
+        fresh.refreshStripe(); advanceUntilIdle()
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun `the secretary's note names this brand's website`() {
+        assertEquals(
+            "Stripe's page opens in your browser. When you are done, come back here. Members still pay on fishers.cloud.",
+            stripeAppNote("www.fishers.cloud"),
+        )
+        assertTrue(stripeAppNote("www.gullycricket.app").contains("gullycricket.app"))
+    }
+
     @Test
     fun `a fee reads in its own currency`() {
         assertEquals("£12.00", money(1200, "GBP"))

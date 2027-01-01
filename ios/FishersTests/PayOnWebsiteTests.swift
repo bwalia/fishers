@@ -102,6 +102,69 @@ final class PayOnWebsiteTests: XCTestCase {
         XCTAssertEqual(unnamed.statusLine, t("stripe.connected_unnamed"))
     }
 
+    // MARK: The secretary sets the club's Stripe up from the app (plan §4.6)
+
+    /// The in-app Safari view is there for the secretary's Stripe onboarding
+    /// and nothing else: a second screen using it would be a way back to a
+    /// payment page in the app.
+    func testOnlyTheStripeSetupOpensSafari() throws {
+        var users: [String] = []
+        let files = FileManager.default.enumerator(at: appSources, includingPropertiesForKeys: nil)
+        while let url = files?.nextObject() as? URL {
+            guard url.pathExtension == "swift", url.lastPathComponent != "SafariView.swift" else { continue }
+            let source = try String(contentsOf: url, encoding: .utf8)
+            if source.contains("SafariView(") || source.contains("SFSafariViewController") {
+                users.append(url.lastPathComponent)
+            }
+        }
+        XCTAssertEqual(users, ["ClubAdminView.swift"])
+    }
+
+    /// Only the secretary gets buttons, whatever the state.
+    func testMembersGetNoStripeButtons() throws {
+        for state in ["not_connected", "needs_details", "connected"] {
+            let member = try decode(#"{"state":"\#(state)","platform_cards":true,"can_manage":false}"#)
+            XCTAssertEqual(member.secretaryActions, [], "a member got buttons when \(state)")
+        }
+    }
+
+    func testTheSecretaryGetsTheButtonsForEachState() throws {
+        func actions(_ state: String) throws -> [ClubStripeStatus.Action] {
+            try decode(#"{"state":"\#(state)","platform_cards":true,"can_manage":true}"#).secretaryActions
+        }
+        XCTAssertEqual(try actions("not_connected"), [.connect])
+        XCTAssertEqual(try actions("needs_details"), [.finishSetup, .disconnect])
+        XCTAssertEqual(try actions("connected"), [.disconnect])
+    }
+
+    /// With no Stripe key on the server, connecting would only be refused.
+    func testNoButtonsWhileTheServerTakesNoCards() throws {
+        let off = try decode(#"{"state":"not_connected","platform_cards":false,"can_manage":true}"#)
+        XCTAssertEqual(off.secretaryActions, [])
+    }
+
+    /// A missing `can_manage` (an older server) is not the secretary.
+    func testAMissingCanManageGetsNoButtons() throws {
+        XCTAssertEqual(try decode(#"{"state":"connected","platform_cards":true}"#).secretaryActions, [])
+    }
+
+    func testTheOnboardingLinkDecodes() throws {
+        let link = try JSONDecoder().decode(
+            StripeOnboardingLink.self,
+            from: Data(#"{"url":"https://connect.stripe.com/setup/s/acct_1/abc"}"#.utf8)
+        )
+        XCTAssertEqual(link.url.host, "connect.stripe.com")
+    }
+
+    /// The app's footer names this brand's website, filled in, in both languages.
+    func testTheSecretaryFooterNamesThisBrandsWebsite() {
+        for language in [Language.en, .pa] {
+            let line = Strings.t("cardpay.app_opens_stripe", language: language, vars: ["host": PaymentWebsite.host])
+            XCTAssertTrue(line.contains(Brand.domain), line)
+            XCTAssertFalse(line.contains("{"), "a placeholder survived in \(line)")
+        }
+    }
+
     /// Lenient on purpose: a server that renames a state or drops a field
     /// still gives a row, and the cautious one.
     func testAnUnknownOrMissingStateReadsAsNotConnected() throws {

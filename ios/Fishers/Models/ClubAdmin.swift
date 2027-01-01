@@ -407,9 +407,10 @@ struct ClubPlan: Decodable {
 // MARK: - Card payments (Stripe Connect)
 
 /// `GET /clubs/{id}/stripe`, cut down to what the app shows: whether the
-/// club's own Stripe account is connected. Read only. Players pay and
-/// secretaries connect on the website, never in the app, so there is no
-/// Connect or Disconnect here and nothing that opens Stripe.
+/// club's own Stripe account is connected. Every member reads it. The club
+/// secretary (`can_manage`, decided by the server) can also connect, finish
+/// setting up and disconnect, in the system browser on Stripe's own page
+/// (docs/STRIPE_CARD_PAYMENTS_PLAN.md §4.6). Players never pay in the app.
 ///
 /// Decoded leniently: every field has a default, so a server that adds or
 /// drops one still gives a row rather than no row. An unknown `state` reads
@@ -476,6 +477,33 @@ struct ClubStripeStatus: Decodable, Equatable {
             return t("stripe.not_connected")
         }
     }
+}
+
+extension ClubStripeStatus {
+    /// A button the secretary gets in club settings.
+    enum Action: Equatable {
+        case connect
+        case finishSetup
+        case disconnect
+    }
+
+    /// The buttons to draw: none for anyone the server does not let manage
+    /// the club's Stripe (it checks again on every call), and none while this
+    /// server takes no cards at all, since connecting would only be refused.
+    var secretaryActions: [Action] {
+        guard canManage, platformCards else { return [] }
+        switch state {
+        case .notConnected: return [.connect]
+        case .needsDetails: return [.finishSetup, .disconnect]
+        case .connected: return [.disconnect]
+        }
+    }
+}
+
+/// `POST /clubs/{id}/stripe/connect`: Stripe's onboarding page for the club's
+/// own account. Single use and short-lived, so one is asked for per tap.
+struct StripeOnboardingLink: Decodable, Equatable {
+    let url: URL
 }
 
 /// Where this brand's players pay and secretaries manage card payments:

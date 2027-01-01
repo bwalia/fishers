@@ -304,6 +304,7 @@
   "blog.intro": "News from {brand}: what's shipped and what's next.",
   "blog.read": "Read the post",
   "blog.title": "Blog",
+  "cardpay.app_opens_stripe": "Stripe's page opens in your browser. When you are done, come back here. Members still pay on {host}.",
   "cardpay.back_to_club": "← Back to the club",
   "cardpay.club_cards_off": "This club doesn't take card payments yet. Pay the club by bank transfer or in person.",
   "cardpay.club_page_blurb": "Connect the club's own Stripe account so tickets and entry fees paid by card go straight to the club.",

@@ -169,6 +169,19 @@ pub async fn disconnect(
     Ok(Some(account))
 }
 
+/// How many times the club has disconnected a Stripe account. It goes into the
+/// idempotency key that opens the next account, so connecting again after a
+/// disconnect opens a new account instead of Stripe replaying the old one.
+pub async fn disconnects(pool: &PgPool, club_id: Uuid) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM club_payment_audit
+         WHERE club_id = $1 AND action = 'stripe_disconnect'",
+    )
+    .bind(club_id)
+    .fetch_one(pool)
+    .await
+}
+
 /// Which account a payment was opened on. Outer `None`: no such payment.
 /// Inner `None`: the platform's own account.
 pub async fn account_of_payment(

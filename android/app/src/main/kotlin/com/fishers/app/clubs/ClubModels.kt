@@ -307,10 +307,11 @@ internal fun planDate(iso: String?): String =
 // ---- what `GET /clubs/{id}/stripe` says ----
 
 /**
- * Whether the club's card payments go into its own Stripe account. Status
- * only: payments, and connecting Stripe, happen on the website and never in
- * the app (docs/STRIPE_CARD_PAYMENTS_PLAN.md §2 rule 1), so there is nothing
- * here to tap — the same as [ClubPlan].
+ * Whether the club's card payments go into its own Stripe account. Every
+ * member reads it. The club secretary ([canManage], decided by the server and
+ * checked again on every call) can also connect, finish setting up and
+ * disconnect, on Stripe's own page in the browser
+ * (docs/STRIPE_CARD_PAYMENTS_PLAN.md §4.6). Players never pay in the app.
  *
  * Every field has a default and the state is a plain string, so a server that
  * leaves something out, or says something this build has never heard of,
@@ -325,9 +326,22 @@ data class ClubStripe(
     @SerialName("connected_at") val connectedAt: String? = null,
     @SerialName("cards_enabled") val cardsEnabled: Boolean = false,
     @SerialName("platform_cards") val platformCards: Boolean = false,
-    /** The secretary, who connects it on the website. The app shows the same either way. */
+    /** The secretary: the only one who gets the buttons, here and on the website. */
     @SerialName("can_manage") val canManage: Boolean = false,
 ) {
+    /**
+     * The buttons to draw: none for anyone the server does not let manage the
+     * club's Stripe, none while this server takes no cards at all (connecting
+     * would only be refused), and none for a state this build doesn't know.
+     */
+    val secretaryActions: List<StripeAction>
+        get() = if (!canManage || !platformCards) emptyList() else when (link) {
+            StripeLink.NotConnected -> listOf(StripeAction.Connect)
+            StripeLink.NeedsDetails -> listOf(StripeAction.FinishSetup, StripeAction.Disconnect)
+            StripeLink.Connected -> listOf(StripeAction.Disconnect)
+            null -> emptyList()
+        }
+
     /**
      * Green, amber or grey. Null for a state this build doesn't know: better
      * no row than a row saying "Not connected" about a club that may well be.
@@ -356,14 +370,32 @@ data class ClubStripe(
 
 enum class StripeLink { Connected, NeedsDetails, NotConnected }
 
+/** A button the secretary gets on the card payments row. */
+enum class StripeAction { Connect, FinishSetup, Disconnect }
+
+/** `POST /clubs/{id}/stripe/connect`: Stripe's onboarding page, single use. */
+@Serializable
+data class StripeOnboardingLink(val url: String)
+
 /**
- * "Manage card payments on gullycricket.app." Plain words, no link: the app
- * points at the website and leaves it there. [brandHost] is the brand's
+ * The body of `POST /clubs/{id}/stripe/connect`: empty on purpose. With no
+ * `return_to` the server sends the secretary back to the brand's own website
+ * when Stripe is done, and the app asks again when it is in front.
+ */
+@Serializable
+class StripeConnectBody
+
+/**
+ * "Manage card payments on gullycricket.app." Plain words, no link. [brandHost] is the brand's
  * `brand_api_host` resource (`www.gullycricket.app`), said the way people
  * type it, without the `www.`.
  */
 fun stripeManageNote(brandHost: String): String =
     t("stripe.manage_on_web", vars = mapOf("host" to websiteName(brandHost)))
+
+/** "Stripe's page opens in your browser…", the secretary's note under the buttons. */
+fun stripeAppNote(brandHost: String): String =
+    t("cardpay.app_opens_stripe", vars = mapOf("host" to websiteName(brandHost)))
 
 /** `www.fishers.cloud` → `fishers.cloud`: how the site is written in a sentence. */
 fun websiteName(brandHost: String): String =
