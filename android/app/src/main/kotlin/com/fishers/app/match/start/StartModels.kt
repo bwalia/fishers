@@ -39,6 +39,14 @@ data class FixtureRow(
     val sides: String
         get() = if (homeName != null && awayName != null) "$homeName v $awayName" else title
 
+    /** [score] in its two parts: "128/4" and "14.2". */
+    val figures: Pair<String, String>?
+        get() {
+            val runs = score?.substringBefore('(', "")?.trim().orEmpty()
+            val overs = score?.substringAfter('(', "")?.takeWhile { it.isDigit() || it == '.' }.orEmpty()
+            return if (runs.isEmpty() || overs.isEmpty()) null else runs to overs
+        }
+
     val stage: Stage get() = Stage.of(matchStatus)
 
     /** How far a match has got, as the hub sorts it. */

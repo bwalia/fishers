@@ -3,12 +3,15 @@ package com.fishers.app.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fishers.app.fixtures.MyFixture
+import com.fishers.app.fixtures.RsvpRequest
+import com.fishers.app.fixtures.RsvpStatus
 import com.fishers.app.net.FishersApi
 import com.fishers.app.session.readableError
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.time.Instant
@@ -27,6 +30,10 @@ data class HomeState(
     val isFirstLoad: Boolean = true,
     /** No signal: the matches on this phone are offered, one tap from carrying on. */
     val offline: Boolean = false,
+    /** Your answer to [next] is on its way up. */
+    val answering: Boolean = false,
+    /** It did not get there, and [next] is back to what the captain can see. */
+    val answerFailed: Boolean = false,
 )
 
 /**
@@ -42,6 +49,24 @@ class HomeViewModel(private val api: FishersApi) : ViewModel() {
 
     private val _state = MutableStateFlow(HomeState())
     val state: StateFlow<HomeState> = _state.asStateFlow()
+
+    /** Are you playing? Shown at once, and taken back if it does not get there. */
+    fun answer(event: MyFixture, status: RsvpStatus) {
+        if (_state.value.answering) return
+        _state.update { it.copy(next = event.copy(myRsvp = status), answering = true, answerFailed = false) }
+        viewModelScope.launch {
+            val sent = runCatching { api.rsvp(event.id, RsvpRequest(status)) }.isSuccess
+            _state.update {
+                it.copy(
+                    // Never leave a player thinking the captain has an answer
+                    // they have not. Not over a newer fixture, if one loaded.
+                    next = if (sent || it.next?.id != event.id) it.next else event,
+                    answering = false,
+                    answerFailed = !sent,
+                )
+            }
+        }
+    }
 
     fun load(now: Instant = Instant.now()) {
         viewModelScope.launch {
